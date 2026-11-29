@@ -487,6 +487,7 @@ function ProjectsChapter({
   onCharge,
   onSelectProject,
   warpProgress,
+  exitProgress,
 }: {
   presence: number;
   phase: ActFourPhase;
@@ -496,6 +497,7 @@ function ProjectsChapter({
   onCharge: (progress: number) => void;
   onSelectProject: (index: number) => void;
   warpProgress: number;
+  exitProgress: number;
 }) {
   const [displayProjectIndex, setDisplayProjectIndex] = useState(projectIndex);
   const [copyPhase, setCopyPhase] = useState<"idle" | "folding" | "arriving">("idle");
@@ -504,6 +506,8 @@ function ProjectsChapter({
   const copyTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const project = PROJECTS[displayProjectIndex];
   const accent = ACT_FOUR_PROJECT_ACCENTS[displayProjectIndex] ?? ACT_FOUR_PROJECT_ACCENTS[0];
+  const exitFade = phase === "act4_warp_out" ? 1 - smoothstep(0, 0.22, exitProgress) : 1;
+  const showDossier = phase === "act4_vault" || (phase === "act4_warp_out" && exitProgress < 0.22);
 
   const setCopyPhaseNow = useCallback((next: "idle" | "folding" | "arriving") => {
     copyPhaseRef.current = next;
@@ -612,8 +616,8 @@ function ProjectsChapter({
     const finalProject = displayProjectIndex === PROJECTS.length - 1;
     return (
       <>
-      {phase === "act4_vault" && (
-        <div className="act-four-time-slice-layer" aria-label="Act IV project dossier">
+      {showDossier && (
+        <div className="act-four-time-slice-layer" aria-label="Act IV project dossier" style={phase === "act4_warp_out" ? { opacity: exitFade, pointerEvents: "none", transition: "none" } : undefined}>
           <section className={`act-four-time-slice-dossier ${copyPhase === "folding" ? "is-folding" : copyPhase === "arriving" ? "is-arriving" : ""}`} data-surface="obsidian-monolith" aria-label={`${String(displayProjectIndex + 1).padStart(2, "0")} of ${String(PROJECTS.length).padStart(2, "0")}: ${project.name}`} aria-live="polite" aria-atomic="true" style={{ "--act-four-accent": accent } as React.CSSProperties}>
             <header className="act-four-time-slice-topline">
               <div className="act-four-time-slice-index"><span>{String(displayProjectIndex + 1).padStart(2, "0")} / {String(PROJECTS.length).padStart(2, "0")}</span><i aria-hidden="true">—</i><span className="act-four-time-slice-category">{project.subtitle}</span></div>
@@ -628,17 +632,26 @@ function ProjectsChapter({
                 {project.stack.map((item, index) => <React.Fragment key={item}>{index > 0 && <span className="act-four-time-slice-slash" aria-hidden="true">/</span>}<span>{item}</span></React.Fragment>)}
               </div>
               <div className="act-four-time-slice-links">
-                {PROFILE.github && <a href={PROFILE.github} target="_blank" rel="noopener noreferrer" onPointerDown={(event) => event.stopPropagation()}>GitHub <span aria-hidden="true">↗</span></a>}
+                {project.githubUrl && <a href={project.githubUrl} target="_blank" rel="noopener noreferrer" onPointerDown={(event) => event.stopPropagation()}>GitHub <span aria-hidden="true">↗</span></a>}
+                {project.backendUrl && <a href={project.backendUrl} target="_blank" rel="noopener noreferrer" onPointerDown={(event) => event.stopPropagation()}>Backend <span aria-hidden="true">↗</span></a>}
                 {typeof project.href === "string" && project.href.trim() !== "" && <a className="is-live" href={project.href} target="_blank" rel="noopener noreferrer" onPointerDown={(event) => event.stopPropagation()}>Live Demo <span aria-hidden="true">↗</span></a>}
               </div>
+              {finalProject && (
+                <div className="act-four-primary-exit-wrap">
+                  <button type="button" className="act-four-primary-exit" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onExit(); }}>
+                    <span className="act-four-primary-beacon" aria-hidden="true">●</span><span>NEXT: EDUCATION · ACT V</span><span className="act-four-primary-exit-arrow" aria-hidden="true">→</span>
+                  </button>
+                  <span className="act-four-primary-exit-helper">CLICK TO LAUNCH OR KEEP SCROLLING DOWN</span>
+                </div>
+              )}
             </footer>
           </section>
           <nav className="act-four-time-slice-rail" aria-label="Project stations">
             {PROJECTS.map((item, index) => <React.Fragment key={item.name}>{index > 0 && <span className="act-four-time-slice-rail-separator" aria-hidden="true">—</span>}<button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => onSelectProject(index)} aria-label={`Open station ${String(index + 1).padStart(2, "0")}: ${item.name}`} aria-current={index === displayProjectIndex ? "step" : undefined}>{String(index + 1).padStart(2, "0")}</button></React.Fragment>)}
+            <span className="act-four-time-slice-rail-separator" aria-hidden="true">—</span>
+            <button type="button" className={`act-four-rail-exit ${displayProjectIndex === PROJECTS.length - 1 ? "is-final-active" : ""}`} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onExit(); }} aria-label="Continue to Act V">→ V</button>
           </nav>
-          {finalProject ? (
-            <button type="button" className="act-four-time-slice-hint is-launch" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onExit(); }}>Scroll forward or click to launch Act V <span aria-hidden="true">↗</span></button>
-          ) : <p className="act-four-time-slice-hint">Scroll to fold dimension</p>}
+          {displayProjectIndex < PROJECTS.length - 1 && <p className="act-four-time-slice-hint">SCROLL FOR NEXT PROJECT</p>}
         </div>
       )}
       <button
@@ -646,18 +659,14 @@ function ProjectsChapter({
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => { event.preventDefault(); event.stopPropagation(); onExit(); }}
         className="act-four-exit-control pointer-events-auto absolute right-6 top-6 z-[60]"
-        aria-label="Exit the Act IV vault"
-        style={{ "--act-four-accent": accent, transition: "opacity 200ms ease, transform 200ms ease", opacity: phase === "act4_vault" ? 1 : 0, pointerEvents: phase === "act4_vault" ? "auto" : "none", transform: phase === "act4_vault" ? undefined : "translateY(-12px)" } as React.CSSProperties}
-      >[ ESC // EXIT VAULT ]</button>
+        aria-label="Exit vault to Act V. Press Escape"
+        style={{ "--act-four-accent": accent, transition: "none", opacity: phase === "act4_vault" ? 1 : phase === "act4_warp_out" ? exitFade : 0, pointerEvents: phase === "act4_vault" ? "auto" : "none", transform: phase === "act4_vault" ? undefined : "translateY(-12px)" } as React.CSSProperties}
+      ><span className="act-four-exit-beacon" aria-hidden="true">●</span> EXIT VAULT <span className="act-four-exit-destination" aria-hidden="true">→ ACT V</span><kbd className="act-four-exit-key">ESC</kbd></button>
       </>
     );
   }
 
-  return (
-    <Panel presence={presence} side="center" className="left-1/2 top-[44vh]">
-      <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-[#ff9cab]">Core orbit returning</p>
-    </Panel>
-  );
+  return null;
 }
 
 function JourneyChapter({ presence, progress }: { presence: number; progress: number }) {
@@ -919,30 +928,29 @@ export default function CinematicJourney({
   const [actFourWarpProgress, setActFourWarpProgress] = useState(0);
   const actFourWarpStartedAt = useRef<number | null>(null);
   const [actFourExitProgress, setActFourExitProgress] = useState(0);
-  const [handoffBloom, setHandoffBloom] = useState(false);
   const [cubeTargets, setCubeTargets] = useState<Partial<Record<CubeModuleId, CubeHoverTarget>>>({});
   const cubeTargetsRef = useRef<Partial<Record<CubeModuleId, CubeHoverTarget>>>({});
   const cubeCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isHoveringCubePanel = useRef(false);
 
   useEffect(() => {
+    const onExitProgress = (event: Event) => {
+      const progress = (event as CustomEvent<{ progress: number }>).detail?.progress ?? 0;
+      setActFourExitProgress(Math.max(0, Math.min(1, progress)));
+    };
+    window.addEventListener("act-four-exit-progress", onExitProgress);
+    return () => window.removeEventListener("act-four-exit-progress", onExitProgress);
+  }, []);
+
+  useEffect(() => {
     if (actFourPhase === "act4_warp_out") {
       actFourWarpStartedAt.current = null;
       setActFourWarpProgress(0);
-      setActFourExitProgress(0);
-      setHandoffBloom(false);
-      const startedAt = performance.now();
-      const timer = setInterval(() => {
-        const progress = Math.min(1, (performance.now() - startedAt) / 1100);
-        setActFourExitProgress(progress);
-        if (progress >= 1) setHandoffBloom(true);
-      }, 24);
-      return () => clearInterval(timer);
+      return;
     }
     if (actFourPhase !== "act4_warp_in" && actFourPhase !== "act4_vault") {
       actFourWarpStartedAt.current = null;
       setActFourWarpProgress(0);
-      setActFourExitProgress(0);
       return;
     }
     if (actFourPhase === "act4_warp_in") {
@@ -960,12 +968,6 @@ export default function CinematicJourney({
     }, 32);
     return () => clearInterval(timer);
   }, [actFourPhase]);
-
-  useEffect(() => {
-    if ((actFourPhase !== "act4_vault" && actFourPhase !== "act5") || !handoffBloom) return;
-    const timer = setTimeout(() => setHandoffBloom(false), 16);
-    return () => clearTimeout(timer);
-  }, [actFourPhase, handoffBloom]);
 
   const clearCubeCloseTimer = useCallback(() => {
     if (cubeCloseTimer.current) {
@@ -1091,14 +1093,16 @@ export default function CinematicJourney({
 
   const actFourInterior = actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
   const actFourReturning = actFourPhase === "act4_warp_out";
-  const actFiveProgress = clamp((scrollProgress - ACT_FIVE_TIMING.cameraStart) / (ACT_FIVE_TIMING.sceneExit - ACT_FIVE_TIMING.cameraStart));
-  const actFiveHudPresence = scrollProgress >= ACT_FIVE_TIMING.revealInStart && scrollProgress <= ACT_FIVE_TIMING.cameraExitStart
+  const actFiveHudScroll = actFourReturning
+    ? ACT_FIVE_TIMING.revealInStart + (ACT_FIVE_TIMING.cameraStart - ACT_FIVE_TIMING.revealInStart) * smoothstep(actFourExitProgress, 0.52, 0.96)
+    : scrollProgress;
+  const actFiveProgress = clamp((actFiveHudScroll - ACT_FIVE_TIMING.cameraStart) / (ACT_FIVE_TIMING.sceneExit - ACT_FIVE_TIMING.cameraStart));
+  const actFiveHudPresence = actFourReturning
+    ? 0
+    : scrollProgress >= ACT_FIVE_TIMING.revealInStart && scrollProgress <= ACT_FIVE_TIMING.cameraExitStart
     ? 1
     : Math.max(states.journey.presence, smoothstep(0, 0.05, actFiveProgress))
       * (1 - smoothstep(ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit, scrollProgress));
-  const exitBloomOpacity = actFourPhase === "act4_warp_out"
-    ? 0.42 * smoothstep(actFourExitProgress, 0.5, 0.78)
-    : handoffBloom ? 0.42 : 0;
   const entryIrisProgress = actFourWarpProgress;
   // Peak 120ms earlier than the old 0.75 cutover, before the tunnel's open end.
   const entryBloomRise = smoothstep(entryIrisProgress, 0.645, 0.695);
@@ -1109,19 +1113,8 @@ export default function CinematicJourney({
 
   return (
     <div className="fixed inset-0 z-[60] pointer-events-none" data-active-chapter={activeChapter} onDragStart={(event) => event.preventDefault()}>
-      {actFourPhase === "act4_warp_in" && entryIrisProgress >= 0.645 && entryIrisProgress < 0.785 ? (
+      {actFourPhase === "act4_warp_in" && entryIrisProgress >= 0.645 && entryIrisProgress < 0.785 && (
         <div aria-hidden="true" className="act-four-emergence-overlay pointer-events-none absolute inset-0 z-[100]" style={{ opacity: entryBloomOpacity }} />
-      ) : (actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out" || handoffBloom) && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-[100]"
-          style={{
-            opacity: handoffBloom ? 0.42 : exitBloomOpacity,
-            transition: actFourPhase === "act4_vault" || actFourPhase === "act5" ? "opacity 300ms ease-out" : "opacity 80ms linear",
-            background: "rgba(2, 1, 4, 0.92)",
-            mixBlendMode: "normal",
-          }}
-        />
       )}
       {actFourPhase !== "act4_vault" && <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_48%,transparent_0%,transparent_53%,rgba(0,0,0,0.28)_100%)]" />}
       <HeroChapter presence={states.hero.presence} />
@@ -1155,9 +1148,10 @@ export default function CinematicJourney({
         onCharge={onActFourChargeChange}
         onSelectProject={onActFourSelectProject}
         warpProgress={actFourWarpProgress}
+        exitProgress={actFourExitProgress}
       />
       <JourneyChapter
-        presence={actFourInterior || actFourReturning ? 0 : actFiveHudPresence}
+        presence={actFourReturning ? smoothstep(0.78, 1, actFourExitProgress) : actFourInterior ? 0 : actFiveHudPresence}
         progress={actFiveProgress}
       />
       <ContactChapter presence={actFourInterior || actFourReturning ? 0 : states.contact.presence} progress={states.contact.progress} />
@@ -1165,8 +1159,11 @@ export default function CinematicJourney({
       <div className="absolute right-8 top-24 hidden flex-col items-end gap-2 font-mono text-[9px] uppercase tracking-[0.26em] text-white/30 md:flex">
         {chapters.map((chapter) => {
           const active = chapterPresence(scrollProgress, chapter.range, chapter.holdUntilEnd, chapter.persistAtEnd);
+          const opacity = chapter.id === "journey" && actFourReturning
+            ? smoothstep(0.78, 1, actFourExitProgress)
+            : 0.24 + active * 0.76;
           return (
-            <div key={chapter.id} className="flex items-center gap-2" style={{ opacity: 0.24 + active * 0.76 }}>
+            <div key={chapter.id} className="flex items-center gap-2" style={{ opacity }}>
               <span>{chapter.label}</span>
               <span className="h-px w-8 bg-[#ff1744]/50" style={{ transform: `scaleX(${0.2 + active * 0.8})`, transformOrigin: "right" }} />
             </div>

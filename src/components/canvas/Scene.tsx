@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useMemo, useRef } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import * as THREE from "three";
 import { CinematicCamera } from "@/animations/scrollCamera";
@@ -116,6 +116,16 @@ export default function Scene({
   actFourProjectIndex = 0,
   warpCharge,
 }: SceneProps) {
+  const [actFourExitProgress, setActFourExitProgress] = useState(0);
+  useEffect(() => {
+    const onExitProgress = (event: Event) => {
+      const progress = (event as CustomEvent<{ progress: number }>).detail?.progress ?? 0;
+      setActFourExitProgress(Math.max(0, Math.min(1, progress)));
+    };
+    window.addEventListener("act-four-exit-progress", onExitProgress);
+    return () => window.removeEventListener("act-four-exit-progress", onExitProgress);
+  }, []);
+
   const { deviceTier } = useDeviceSize();
   const isMobile = deviceTier === "mobile";
   const laptopScreenRef = useRef<THREE.Mesh | null>(null);
@@ -145,11 +155,19 @@ export default function Scene({
   const skillVaultStrength = smoothstep(0.55, 0.62, scrollProgress) * (1 - smoothstep(0.80, 0.85, scrollProgress));
   const exteriorStrength = 1 - skillVaultStrength;
   // Act V is a true location change: retain the stars, but leave the physical desk-world behind.
-  const actFiveStrength = smoothstep(ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.revealInEnd, scrollProgress)
-    * (1 - smoothstep(ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit, scrollProgress));
+  const isExitingActFour = actFourPhase === "act4_warp_out";
+  const actFiveReveal = isExitingActFour
+    ? smoothstep(0.34, 0.85, actFourExitProgress)
+    : actFourPhase === "act5" ? 1 : 0;
+  const actFiveSceneProgress = isExitingActFour
+    ? THREE.MathUtils.lerp(ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.cameraStart, actFiveReveal)
+    : scrollProgress;
+  const actFivePresentationPhase = isExitingActFour && actFourExitProgress >= 0.34 ? "act5" : actFourPhase;
+  const actFiveStrength = smoothstep(ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.revealInEnd, actFiveSceneProgress)
+    * (1 - smoothstep(ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit, actFiveSceneProgress));
   const actFourOwnsScene = actFourPhase === "act4_exterior" || actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
   const actFourExteriorActive = actFourPhase === "act4_exterior";
-  const isActFive = actFourPhase === "act5" && actFiveStrength > 0.001;
+  const isActFive = (actFourPhase === "act5" && actFiveStrength > 0.001) || (isExitingActFour && actFiveReveal > 0.001);
   // Let the Act V reactor finish its opacity fade before the Contact galaxy
   // reaches full luminance; the camera is already moving through the exit arc.
   // Crossfade the galaxy into the final Act V fade instead of waiting for the
@@ -164,6 +182,7 @@ export default function Scene({
   const isActSix = actFourPhase === "act6" && actSixStrength > 0.001;
   const isInsideProjectCore = actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
   const showActFourStarfield = actFourPhase === "act4_exterior";
+  const showExitStars = isExitingActFour;
 
   return (
     <div className="fixed inset-0 z-0 h-full w-full" style={{ background: "#000000" }}>
@@ -185,7 +204,7 @@ export default function Scene({
           far: 300,
         }}
       >
-        <CinematicCamera scrollProgress={scrollProgress} lensDistortion={lensDistortion} actFourPhase={actFourPhase} actFourProjectIndex={actFourProjectIndex} warpCharge={warpCharge} />
+        <CinematicCamera scrollProgress={scrollProgress} lensDistortion={lensDistortion} actFourPhase={actFourPhase} actFourProjectIndex={actFourProjectIndex} actFourExitProgress={actFourExitProgress} warpCharge={warpCharge} />
 
         <color attach="background" args={["#000000"]} />
         {isActFive && <fogExp2 attach="fog" args={["#040103", 0.026]} />}
@@ -201,15 +220,17 @@ export default function Scene({
 
         <Suspense fallback={null}>
           {/* Warp owns the starfield during transit so the streaks read as speed, not background noise. */}
-          <group visible={showStars && (!actFourOwnsScene || showActFourStarfield) && !isInsideProjectCore}>
+          <group visible={(showStars || showExitStars) && ((!actFourOwnsScene && !isInsideProjectCore) || showActFourStarfield || showExitStars)}>
             {!isActFive && !isActSix && !actFourOwnsScene && <NebulaBackground />}
             <StarField
-              starsOpacity={starsOpacity * (isActFive || showActFourStarfield ? 1 : 0.24 + exteriorStrength * 0.76)}
+              starsOpacity={showExitStars
+                ? Math.max(starsOpacity, 0.24) * (0.24 + actFiveReveal * 0.76)
+                : starsOpacity * (isActFive || showActFourStarfield ? 1 : 0.24 + exteriorStrength * 0.76)}
               showHeroStars={!isActFive && !isActSix && !actFourOwnsScene}
               cardContrast={cardContrast}
               // Keep the shared starfield filling the camera view through the
               // final contact orbit without increasing its particle count.
-              cameraFramed={isActFive || isActSix}
+              cameraFramed={isActFive || isActSix || showExitStars}
               backdropDepth={showActFourStarfield}
               warpProgress={isActSix ? actSixWarpProgress : 0}
               cameraParallax={isActSix ? 0.24 : 0}
@@ -265,9 +286,13 @@ export default function Scene({
           {!actFourOwnsScene && !isActFive && !isActSix && <StoryWorld scrollProgress={scrollProgress} actFourPhase={actFourPhase} />}
           <group visible={actFourOwnsScene}><ActFourWorld phase={actFourPhase} projectIndex={actFourProjectIndex} warpCharge={warpCharge ?? { current: 0 }} /></group>
           <ActFiveWorld
-            scrollProgress={scrollProgress}
-            actFourPhase={actFourPhase}
+            scrollProgress={actFiveSceneProgress}
+            actFourPhase={actFivePresentationPhase}
             cardContrast={cardContrast}
+            prewarm={actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || isExitingActFour}
+            exitTransition={isExitingActFour}
+            exitTransitionProgress={actFourExitProgress}
+            actFiveReveal={actFiveReveal}
             particleCount={deviceTier === "mobile" ? 4_200 : deviceTier === "tablet" ? 8_600 : 14_500}
           />
           <group visible={isActSix && !actFourExteriorActive}><ActSixWorld scrollProgress={scrollProgress} deviceTier={deviceTier} /></group>

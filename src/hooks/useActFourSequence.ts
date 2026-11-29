@@ -18,9 +18,8 @@ const WHEEL_GESTURE_GAP_MS = 180;
 // Station 05 is also the vault exit. A longer idle window prevents the tail of
 // the 04 -> 05 trackpad gesture from being mistaken for a deliberate exit.
 const STATION_FIVE_GESTURE_GAP_MS = 1400;
-const EXIT_FADE_MS = 200;
-const EXIT_FLIGHT_MS = 900;
-const ACT_FOUR_RETURN_TARGET = ACT_FIVE_TIMING.cameraStart + 0.002;
+const EXIT_FLIGHT_MS = 1600;
+const ACT_FOUR_RETURN_TARGET = ACT_FIVE_TIMING.cameraStart;
 const TRANSITION_PHASES = new Set<ActFourPhase>(["act4_warp_in", "act4_vault", "act4_warp_out"]);
 
 function setTrackProgress(progress: number) {
@@ -32,13 +31,19 @@ function setTrackProgress(progress: number) {
   window.scrollTo({ top, behavior: "auto" });
 }
 
+function broadcastExitProgress(progress: number) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("act-four-exit-progress", { detail: { progress } }));
+  }
+}
+
 export function useActFourSequence(scrollProgress: number, warpCharge: MutableRefObject<number>) {
   const [phase, setPhase] = useState<ActFourPhase>("act3");
   const [projectIndex, setProjectIndex] = useState(0);
   const [hasCompletedAct4Vault, setHasCompletedAct4Vault] = useState(false);
   const phaseRef = useRef<ActFourPhase>("act3");
   const warpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exitFrame = useRef<number | null>(null);
   const actFiveHandoffPending = useRef(false);
   const lockedScrollY = useRef<number | null>(null);
   const projectIndexRef = useRef(0);
@@ -66,52 +71,66 @@ export function useActFourSequence(scrollProgress: number, warpCharge: MutableRe
     if (warpTimer.current) clearTimeout(warpTimer.current);
     warpTimer.current = null;
   }, []);
-  const clearExitTimer = useCallback(() => {
-    if (exitTimer.current) clearTimeout(exitTimer.current);
-    exitTimer.current = null;
+  const clearExitAnimation = useCallback(() => {
+    if (exitFrame.current !== null) cancelAnimationFrame(exitFrame.current);
+    exitFrame.current = null;
   }, []);
 
   const beginWarp = useCallback(() => {
     if (phaseRef.current !== "act4_exterior") return;
     clearWarpTimer();
-    clearExitTimer();
+    clearExitAnimation();
     projectIndexRef.current = 0;
     setProjectIndex(0);
     warpCharge.current = 0;
     lockedScrollY.current = window.scrollY;
     transitionTo("act4_warp_in");
     warpTimer.current = setTimeout(() => transitionTo("act4_vault"), ACT_FOUR_WARP_IN_DURATION_MS);
-  }, [clearExitTimer, clearWarpTimer, transitionTo, warpCharge]);
+  }, [clearExitAnimation, clearWarpTimer, transitionTo, warpCharge]);
 
   const exitProjectWorld = useCallback(() => {
     if (phaseRef.current !== "act4_vault") return;
-    clearExitTimer();
+    clearExitAnimation();
+    broadcastExitProgress(0);
     transitionTo("act4_warp_out");
-    exitTimer.current = setTimeout(() => {
+    let elapsed = 0;
+    let lastTime = performance.now();
+    const advanceExit = (now: number) => {
+      const dt = Math.min(now - lastTime, 50);
+      lastTime = now;
+      elapsed = Math.min(EXIT_FLIGHT_MS, elapsed + Math.max(0, dt));
+      const progress = Math.min(1, elapsed / EXIT_FLIGHT_MS);
+      broadcastExitProgress(progress);
+      if (progress < 1) {
+        exitFrame.current = requestAnimationFrame(advanceExit);
+        return;
+      }
+      exitFrame.current = null;
       setHasCompletedAct4Vault(true);
-      exitTimer.current = setTimeout(() => {
-        projectIndexRef.current = 0;
-        setProjectIndex(0);
-        lockedScrollY.current = null;
-        actFiveHandoffPending.current = true;
-        // Prepare Act V's checkpoint scroll position before revealing its scene.
-        // This keeps its already-authored CHECKPOINT 01 / 04 reset untouched and
-        // prevents a single frame of the prior vault environment behind the HUD.
-        window.dispatchEvent(new CustomEvent("act-four-scroll-lock", { detail: { locked: false } }));
-        setTrackProgress(ACT_FOUR_RETURN_TARGET);
-        requestAnimationFrame(() => {
-          transitionTo("act5");
-          requestAnimationFrame(() => { actFiveHandoffPending.current = false; });
-        });
-      }, EXIT_FLIGHT_MS);
-    }, EXIT_FADE_MS);
-  }, [clearExitTimer, transitionTo]);
+      projectIndexRef.current = 0;
+      setProjectIndex(0);
+      lockedScrollY.current = null;
+      actFiveHandoffPending.current = true;
+      // Land on Act V's first authored camera checkpoint at the exact end of
+      // the 1.60s return rig, then hand camera ownership over on the next frame.
+      window.dispatchEvent(new CustomEvent("act-four-scroll-lock", { detail: { locked: false } }));
+      setTrackProgress(ACT_FOUR_RETURN_TARGET);
+      requestAnimationFrame(() => {
+        transitionTo("act5");
+      });
+    };
+    exitFrame.current = requestAnimationFrame(advanceExit);
+  }, [clearExitAnimation, transitionTo]);
 
   useEffect(() => {
     if (!TRANSITION_PHASES.has(phase)) {
-      // The phase changes just before the controlled scroll is corrected to the
-      // Act V entry key. Hold the committed handoff through that one-frame gap.
-      if (phase === "act5" && hasCompletedAct4Vault && actFiveHandoffPending.current) return;
+      // Keep the exit handoff committed only until the controlled scroll reaches
+      // Act V's landing key. Once there, normal scroll bands must restore Act IV
+      // when the user reverses back through the project launcher.
+      if (phase === "act5" && hasCompletedAct4Vault && actFiveHandoffPending.current) {
+        if (scrollProgress < ACT_FOUR_RETURN_TARGET) return;
+        actFiveHandoffPending.current = false;
+      }
       if (scrollProgress < ACT_FOUR_ENTRY) {
         projectIndexRef.current = 0;
         if (projectIndex !== 0) setProjectIndex(0);
@@ -134,8 +153,12 @@ export function useActFourSequence(scrollProgress: number, warpCharge: MutableRe
 
   useEffect(() => () => {
     clearWarpTimer();
-    clearExitTimer();
-  }, [clearExitTimer, clearWarpTimer]);
+    clearExitAnimation();
+  }, [clearExitAnimation, clearWarpTimer]);
+
+  useEffect(() => {
+    if (phase !== "act4_warp_out") broadcastExitProgress(0);
+  }, [phase]);
 
   useEffect(() => {
     let lastPulseAt = 0;

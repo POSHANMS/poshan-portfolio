@@ -2,7 +2,7 @@
 
 import { Html, RoundedBox } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { ActFourPhase } from "@/types/actFour";
 import type { CardContrastUniforms } from "./StarField";
@@ -476,7 +476,7 @@ function PolarGrid({ strength }: { strength: number }) {
   return <mesh position={[ACT_FIVE_REACTOR_CENTER.x, -2.85, ACT_FIVE_REACTOR_CENTER.z]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[28, 28]} /><primitive object={material} attach="material" /></mesh>;
 }
 
-function MonolithCard({ index, focus, opacity, progress }: { index: number; focus: number; opacity: number; progress: number }) {
+function MonolithCard({ index, focus, opacity, progress, canInteract }: { index: number; focus: number; opacity: number; progress: number; canInteract: boolean }) {
   const card = CARD_CONTENT[index];
   return (
     <Html transform center distanceFactor={3.2} position={[0, 0, 0.18]} zIndexRange={[120, 0]}>
@@ -489,6 +489,8 @@ function MonolithCard({ index, focus, opacity, progress }: { index: number; focu
           backdropFilter: "blur(14px) saturate(125%)",
           WebkitBackdropFilter: "blur(14px) saturate(125%)",
           opacity,
+          pointerEvents: canInteract && opacity > 0.001 ? "auto" : "none",
+          visibility: opacity > 0.001 ? "visible" : "hidden",
           borderColor: `rgba(255,255,255,${0.54 + focus * 0.34})`,
           boxShadow: `0 30px 82px rgba(0,0,0,.42),inset 0 0 0 1px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.82),inset 0 -1px 0 rgba(255,255,255,.12),0 0 ${14 + focus * 32}px rgba(255,24,56,${0.08 + focus * 0.23})`,
           transition: "opacity 220ms linear,border-color 280ms ease,box-shadow 280ms ease",
@@ -568,6 +570,7 @@ function Monolith({
   opacity,
   progress,
   scrollProgress,
+  canInteract,
   groupRef,
 }: {
   index: number;
@@ -575,6 +578,7 @@ function Monolith({
   opacity: number;
   progress: number;
   scrollProgress: number;
+  canInteract: boolean;
   groupRef: (node: THREE.Group | null) => void;
 }) {
   const position = ACT_FIVE_CARD_POSITIONS[index];
@@ -635,7 +639,7 @@ function Monolith({
         [-1.58,1.02,.22,.04],[-1.68,.92,.04,.2],[1.58,1.02,.22,.04],[1.68,.92,.04,.2],
         [-1.58,-1.02,.22,.04],[-1.68,-.92,.04,.2],[1.58,-1.02,.22,.04],[1.68,-.92,.04,.2],
       ].map(([x,y,w,h], corner) => <mesh key={corner} position={[x,y,.17]}><boxGeometry args={[w,h,.035]} /><meshBasicMaterial color="#ff2446" transparent opacity={opacity} toneMapped={false} /></mesh>)}
-      <MonolithCard index={index} focus={focus} opacity={opacity} progress={progress} />
+      <MonolithCard index={index} focus={focus} opacity={opacity} progress={progress} canInteract={canInteract} />
     </group>
   );
 }
@@ -683,8 +687,10 @@ function EnergyTether({ cardRef, strength }: { cardRef: React.RefObject<THREE.Gr
   return <primitive object={beam} renderOrder={4} />;
 }
 
-export default function ActFiveWorld({ scrollProgress, actFourPhase, cardContrast, particleCount = PARTICLE_COUNT }: { scrollProgress: number; actFourPhase: ActFourPhase; cardContrast: CardContrastUniforms; particleCount?: number }) {
-  const { camera } = useThree();
+export default function ActFiveWorld({ scrollProgress, actFourPhase, cardContrast, particleCount = PARTICLE_COUNT, prewarm = false, exitTransition = false, exitTransitionProgress = 1, actFiveReveal = 1 }: { scrollProgress: number; actFourPhase: ActFourPhase; cardContrast: CardContrastUniforms; particleCount?: number; prewarm?: boolean; exitTransition?: boolean; exitTransitionProgress?: number; actFiveReveal?: number }) {
+  const { camera, gl, scene } = useThree();
+  const worldGroup = useRef<THREE.Group>(null);
+  const shadersWarmed = useRef(false);
   const cards = useRef<(THREE.Group | null)[]>([null, null, null, null]);
   const swarmGeometry = useMemo(() => makeAccretionDisc(particleCount), [particleCount]);
   const projectedCenter = useMemo(() => new THREE.Vector3(), []);
@@ -694,8 +700,11 @@ export default function ActFiveWorld({ scrollProgress, actFourPhase, cardContras
   const cardUp = useMemo(() => new THREE.Vector3(), []);
   const cardWorldQuaternion = useMemo(() => new THREE.Quaternion(), []);
   const active = actFourPhase === "act5";
-  const reveal = THREE.MathUtils.smoothstep(scrollProgress, ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.revealInEnd)
+  const exitCardFade = exitTransition ? THREE.MathUtils.smoothstep(exitTransitionProgress, 0.56, 0.92) : 1;
+  const sceneReveal = THREE.MathUtils.smoothstep(scrollProgress, ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.revealInEnd)
     * (1 - THREE.MathUtils.smoothstep(scrollProgress, ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit));
+  const reveal = THREE.MathUtils.clamp(actFiveReveal, 0, 1) * sceneReveal;
+  const cardCanInteract = !exitTransition || exitTransitionProgress >= 0.96;
   const local = clamp01((scrollProgress - ACT_FIVE_TIMING.cameraStart) / (ACT_FIVE_TIMING.sceneExit - ACT_FIVE_TIMING.cameraStart));
   const exitProgress = THREE.MathUtils.smoothstep(local, 0.68, 1.0);
   const transferStarts = [0.12, 0.29, 0.46];
@@ -732,9 +741,22 @@ export default function ActFiveWorld({ scrollProgress, actFourPhase, cardContras
   }
   const focusStrength = weights[activeIndex] * reveal * (active ? 1 : 0);
 
+  useEffect(() => {
+    const subtree = worldGroup.current;
+    if (!prewarm || shadersWarmed.current || !subtree) return;
+    shadersWarmed.current = true;
+    void gl.compileAsync(subtree, camera, scene).catch(() => {
+      shadersWarmed.current = false;
+    });
+  }, [camera, gl, prewarm, scene]);
+
   useFrame((_, delta) => {
+    if (!active) {
+      cardContrast.uCardDim.value = 0;
+      return;
+    }
     const card = cards.current[activeIndex];
-    if (card && active && reveal > 0.08) {
+    if (card && reveal > 0.08) {
       card.getWorldPosition(cardWorld);
       card.getWorldQuaternion(cardWorldQuaternion);
       projectedCenter.copy(cardWorld).project(camera);
@@ -747,18 +769,18 @@ export default function ActFiveWorld({ scrollProgress, actFourPhase, cardContras
       cardContrast.uCardCenter.value.set(projectedCenter.x * 0.5 + 0.5, projectedCenter.y * 0.5 + 0.5);
       cardContrast.uCardHalfSize.value.set(halfWidth, halfHeight);
     }
-    cardContrast.uCardDim.value = THREE.MathUtils.damp(cardContrast.uCardDim.value, active && reveal > 0.08 ? focusStrength : 0, 5.5, delta);
+    cardContrast.uCardDim.value = THREE.MathUtils.damp(cardContrast.uCardDim.value, reveal > 0.08 ? focusStrength : 0, 5.5, delta);
   });
 
   return (
     <>
       <ActFiveStarfield strength={reveal * (active ? 1 : 0)} cardContrast={cardContrast} />
-      <group position={ACT_FIVE_ORIGIN} visible={active && reveal > 0.001}>
+      <group ref={worldGroup} position={ACT_FIVE_ORIGIN} visible={active && reveal > 0.001}>
       <PolarGrid strength={reveal * (active ? 1 : 0)} />
       <Reactor strength={reveal * (active ? 1 : 0)} exitProgress={exitProgress} swarmGeometry={swarmGeometry} cardContrast={cardContrast} />
       {CARD_CONTENT.map((_, index) => {
         const focus = weights[index] * (active ? 1 : 0);
-        const opacity = reveal * (active ? 0.012 + focus * 0.988 : 0);
+        const opacity = reveal * (active ? 0.012 + focus * 0.988 : 0) * exitCardFade;
         return (
           <Monolith
             key={index}
@@ -767,6 +789,7 @@ export default function ActFiveWorld({ scrollProgress, actFourPhase, cardContras
             opacity={opacity}
             progress={activeIndex === index ? clamp01((local - (index * 0.17)) / 0.12) : 0}
             scrollProgress={scrollProgress}
+            canInteract={cardCanInteract}
             groupRef={(node) => { cards.current[index] = node; }}
           />
         );

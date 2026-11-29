@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import React, { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { ActFourPhase } from "@/types/actFour";
-import { ACT_FOUR_FOLD_POSES, ACT_FOUR_WARP_IN_DURATION_MS, WORMHOLE_CURVE, WORMHOLE_PATH_LENGTH, WORMHOLE_TUBE_RADIUS } from "@/animations/scrollCamera";
+import ActFourSculptures from "@/components/canvas/ActFourSculptures";
+import { ACT_FOUR_STAGE_BASIS, ACT_FOUR_WARP_IN_DURATION_MS, WORMHOLE_CURVE, WORMHOLE_PATH_LENGTH, WORMHOLE_TUBE_RADIUS } from "@/animations/scrollCamera";
 import ActFourExterior from "./ActFourExterior";
 
 const WARP_PARTICLE_COUNT = 1_200;
@@ -12,8 +13,9 @@ const WORMHOLE_RING_COUNT = 32;
 const WARP_NEEDLE_COUNT = 640;
 const WARP_IN_DURATION_SECONDS = ACT_FOUR_WARP_IN_DURATION_MS / 1000;
 const WARP_VAULT_CUTOVER_SECONDS = WARP_IN_DURATION_SECONDS * 0.755;
-const WARP_OUT_DURATION_SECONDS = 1.1;
-const WARP_OUT_VAULT_FADE_SECONDS = 0.45;
+const WARP_OUT_DURATION_SECONDS = 1.6;
+const WARP_OUT_VAULT_FADE_START = 0.05;
+const WARP_OUT_VAULT_FADE_END = 0.46;
 function clamp(value: number, min = 0, max = 1) { return Math.max(min, Math.min(max, value)); }
 function smoothstep(edge0: number, edge1: number, value: number) {
   const t = clamp((value - edge0) / (edge1 - edge0));
@@ -67,20 +69,19 @@ function WarpStreamParticles({ phase, warpCharge }: { phase: ActFourPhase; warpC
     const tailSpan = 0.012 + charge * 0.035;
     const travelSpeed = 0.08 + charge * 1.12;
     const motionTime = time;
-    particles.forEach((particle, index) => {
+    for (let index = 0; index < particles.length; index += 1) {
+      const particle = particles[index];
       const travel = (particle.phaseOffset + motionTime * travelSpeed * particle.speed * 0.16) % 1;
-      const pathPoint = (depth: number, radial: number) => {
-        const halfHeight = halfHeightAt(depth);
-        const halfWidth = halfHeight * aspect;
-        const angle = particle.angle + motionTime * 0.11 * particle.speed + Math.sin(motionTime * 0.8 + particle.phaseOffset * 6.28) * particle.curve;
-        return new THREE.Vector3(Math.cos(angle) * halfWidth * radial, Math.sin(angle) * halfHeight * radial, -depth);
-      };
       const depth = THREE.MathUtils.lerp(72, 3, travel);
-      const head = pathPoint(depth, particle.radius);
-      const tail = pathPoint(depth, Math.max(0.555, particle.radius - tailSpan));
-      position.setXYZ(index * 2, tail.x, tail.y, tail.z);
-      position.setXYZ(index * 2 + 1, head.x, head.y, head.z);
-    });
+      const halfHeight = halfHeightAt(depth);
+      const halfWidth = halfHeight * aspect;
+      const angle = particle.angle + motionTime * 0.11 * particle.speed + Math.sin(motionTime * 0.8 + particle.phaseOffset * 6.28) * particle.curve;
+      const cosAngle = Math.cos(angle);
+      const sinAngle = Math.sin(angle);
+      const tailRadius = Math.max(0.555, particle.radius - tailSpan);
+      position.setXYZ(index * 2, cosAngle * halfWidth * tailRadius, sinAngle * halfHeight * tailRadius, -depth);
+      position.setXYZ(index * 2 + 1, cosAngle * halfWidth * particle.radius, sinAngle * halfHeight * particle.radius, -depth);
+    }
     position.needsUpdate = true;
     groupRef.current.position.copy(camera.position);
     groupRef.current.quaternion.copy(camera.quaternion);
@@ -89,10 +90,116 @@ function WarpStreamParticles({ phase, warpCharge }: { phase: ActFourPhase; warpC
   return <group ref={groupRef} renderOrder={18}><lineSegments geometry={geometry} frustumCulled={false} renderOrder={18}><lineBasicMaterial ref={materialRef} vertexColors transparent opacity={0} blending={THREE.AdditiveBlending} depthWrite={false} depthTest={false} toneMapped={false} /></lineSegments></group>;
 }
 
+// TubeGeometry maps uv.x along the spline and uv.y around its circumference.
+// The flow field below scrolls only along uv.x; its angular harmonics stay
+// mostly aligned with the tube axis, then taper them with a slower 2D field.
+const WORMHOLE_TUNNEL_VERTEX_SHADER = `
+  varying vec2 vUv;
+  varying float vDistFromCamera;
+  void main() {
+    vUv = uv;
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vDistFromCamera = distance(cameraPosition, worldPos.xyz);
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
+  }
+`;
+
+// Domain warp: q = uv + (fbm(uv * f1), fbm(uv * f2)) * amplitude.
+// Filament brightness is a narrow angular harmonic multiplied by a broad
+// longitudinal gate, while seam alpha fades smoothly at both spline ends.
+const WORMHOLE_TUNNEL_FRAGMENT_SHADER = `
+  uniform float uTime;
+  uniform float uWarpProgress;
+  uniform float uTubeVisibility;
+  varying vec2 vUv;
+  varying float vDistFromCamera;
+
+  float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float fbm(vec2 p) {
+    float value = 0.0;
+    float amplitude = 0.5;
+    for (int octave = 0; octave < 4; octave++) {
+      value += noise(p) * amplitude;
+      p = mat2(1.62, -1.18, 1.18, 1.62) * p + vec2(3.7, 5.2);
+      amplitude *= 0.5;
+    }
+    return value;
+  }
+
+  void main() {
+    float along = vUv.x;
+    float around = vUv.y;
+    float angular = around * 6.28318530718;
+    float speed = mix(1.05, 2.55, smoothstep(0.0, 1.0, uWarpProgress));
+    float flowU = along * 4.6 - uTime * speed;
+
+    float warpA = fbm(vec2(around * 5.1 + uTime * 0.035, flowU * 0.72));
+    float warpB = fbm(vec2(around * 8.7 - uTime * 0.028, flowU * 1.13 + 4.2));
+    vec2 domain = vec2(around * 4.2 + (warpA - 0.5) * 1.55,
+                       flowU + (warpB - 0.5) * 1.7);
+    float currents = mix(warpA, warpB, 0.5);
+    float folds = fbm(domain * vec2(1.75, 1.3) + vec2(-uTime * 0.09, 3.8));
+    float bloodCurrent = smoothstep(0.43, 0.76, currents + (folds - 0.5) * 0.25);
+    float amberCurrent = smoothstep(0.54, 0.82, folds) * (1.0 - smoothstep(0.74, 0.92, currents));
+
+    float lanePhase = angular * 8.0
+      + sin(angular * 3.0 - flowU * 1.9 + warpA * 2.2) * 0.46
+      + sin(angular * 13.0 + flowU * 1.17 + warpB * 2.8) * 0.19;
+    float laneDistance = abs(sin(lanePhase));
+    float laneWidth = 0.018 + 0.048 * noise(vec2(around * 13.0 + warpA, along * 5.0 + warpB));
+    float lineMask = 1.0 - smoothstep(laneWidth, laneWidth + 0.075, laneDistance);
+    float lineGate = smoothstep(0.31, 0.68, mix(currents, folds, 0.58));
+    float goldFilament = lineMask * lineGate;
+    float goldHalo = exp(-laneDistance * 13.0) * lineGate * 0.18;
+
+    float microPhase = angular * 19.0
+      + sin(angular * 5.0 + flowU * 2.8 + warpA * 3.0) * 0.52
+      + flowU * 0.72;
+    float microDistance = abs(sin(microPhase));
+    float microGate = smoothstep(0.52, 0.81, mix(warpA, folds, 0.64));
+    float champagneFilament = (1.0 - smoothstep(0.012, 0.035, microDistance)) * microGate;
+
+    float exitGlow = smoothstep(0.56, 0.98, along) * smoothstep(0.32, 0.88, uWarpProgress);
+    float exitCore = exp(-pow((along - 0.965) / 0.085, 2.0));
+    vec3 obsidian = vec3(0.012, 0.004, 0.024);
+    vec3 crimson = vec3(0.55, 0.031, 0.086);
+    vec3 burntAmber = vec3(0.36, 0.094, 0.016);
+    vec3 orangeGold = vec3(0.91, 0.415, 0.063);
+    vec3 moltenGold = vec3(1.0, 0.745, 0.271);
+    vec3 champagne = vec3(1.0, 0.957, 0.824);
+    vec3 color = obsidian
+      + crimson * bloodCurrent * 0.48
+      + burntAmber * amberCurrent * 0.28
+      + mix(orangeGold, moltenGold, smoothstep(0.35, 0.86, warpA)) * (goldFilament * 0.92 + goldHalo)
+      + champagne * champagneFilament * 0.62
+      + mix(burntAmber, orangeGold, smoothstep(0.30, 0.78, folds)) * exitGlow * 0.32
+      + mix(crimson, moltenGold, smoothstep(0.35, 0.78, around)) * exitCore * 0.24;
+
+    float endFade = smoothstep(0.0, 0.035, along) * (1.0 - smoothstep(0.965, 1.0, along));
+    float distanceFade = 1.0 - smoothstep(${(WORMHOLE_PATH_LENGTH * 0.82).toFixed(2)}, ${(WORMHOLE_PATH_LENGTH * 0.98).toFixed(2)}, vDistFromCamera);
+    float layerEnergy = clamp(bloodCurrent * 0.12 + amberCurrent * 0.08 + goldFilament * 0.2 + champagneFilament * 0.12, 0.0, 0.45);
+    float alpha = clamp(0.76 + layerEnergy, 0.0, 0.98) * endFade * distanceFade * uTubeVisibility;
+    gl_FragColor = vec4(color, alpha);
+  }
+`;
+
 function WormholeTunnel({ phase }: { phase: ActFourPhase }) {
   const group = useRef<THREE.Group>(null);
   const material = useRef<THREE.ShaderMaterial>(null);
-  const geometry = useMemo(() => new THREE.TubeGeometry(WORMHOLE_CURVE, 140, WORMHOLE_TUBE_RADIUS, 48, false), []);
   const phaseStartedAt = useRef(performance.now());
   useEffect(() => { phaseStartedAt.current = performance.now(); }, [phase]);
   const isWarpIn = phase === "act4_warp_in";
@@ -101,22 +208,24 @@ function WormholeTunnel({ phase }: { phase: ActFourPhase }) {
     material.current.uniforms.uTime.value = clock.getElapsedTime();
     const age = (performance.now() - phaseStartedAt.current) / 1000;
     const progress = clamp(age / WARP_IN_DURATION_SECONDS);
+    material.current.uniforms.uWarpProgress.value = progress;
     material.current.uniforms.uTubeVisibility.value = isWarpIn ? smoothstep(0.23, 0.31, progress) : 0;
     if (group.current) group.current.visible = isWarpIn && progress >= 0.22 && progress < 0.695;
   });
   return (
     <group ref={group} visible={false}>
-      <mesh geometry={geometry} frustumCulled={false} renderOrder={12}>
+      <mesh frustumCulled={false} renderOrder={12}>
+        <tubeGeometry args={[WORMHOLE_CURVE, 140, WORMHOLE_TUBE_RADIUS, 48, false]} />
         <shaderMaterial
           ref={material}
-          uniforms={{ uTime: { value: 0 }, uTubeVisibility: { value: 0 } }}
-          transparent={false}
+          uniforms={{ uTime: { value: 0 }, uWarpProgress: { value: 0 }, uTubeVisibility: { value: 0 } }}
+          transparent
           side={THREE.BackSide}
           depthTest
-          depthWrite
+          depthWrite={false}
           toneMapped={false}
-          vertexShader={`varying vec2 vUv;varying float vDistFromCamera;void main(){vUv=uv;vec4 worldPos=modelMatrix*vec4(position,1.0);vDistFromCamera=distance(cameraPosition,worldPos.xyz);gl_Position=projectionMatrix*viewMatrix*worldPos;}`}
-          fragmentShader={`uniform float uTime;uniform float uTubeVisibility;varying vec2 vUv;varying float vDistFromCamera;float hash21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash21(i),hash21(i+vec2(1.0,0.0)),f.x),mix(hash21(i+vec2(0.0,1.0)),hash21(i+1.0),f.x),f.y);}float fbm(vec2 p){float sum=0.0,amp=0.5;for(int i=0;i<4;i++){sum+=noise(p)*amp;p=mat2(1.62,-1.18,1.18,1.62)*p+vec2(3.7,5.2);amp*=0.5;}return sum;}void main(){float lengthAxis=vUv.x;float around=vUv.y+lengthAxis*1.45;float flow=fbm(vec2(around*8.5+uTime*0.07,lengthAxis*12.0-uTime*2.5));float turbulence=fbm(vec2(around*17.0-uTime*0.1,lengthAxis*21.0-uTime*1.9));float goldVeins=pow(max(0.0,0.5+0.5*sin(around*118.0+flow*4.2+sin(lengthAxis*12.0-uTime*0.7)*0.34+turbulence*0.22)),23.0);float rubyVeins=pow(max(0.0,0.5+0.5*sin(around*76.0-flow*3.1+lengthAxis*2.0-uTime*0.45)),18.0);float gaps=smoothstep(0.25,0.62,flow);float fog=1.0-smoothstep(7.0,${(WORMHOLE_PATH_LENGTH * 0.94).toFixed(2)},vDistFromCamera);vec3 voidColor=vec3(0.0078,0.0039,0.0196);vec3 obsidian=vec3(0.0196,0.0039,0.0314);vec3 wallColor=vec3(0.0941,0.0078,0.0431);vec3 gold=vec3(1.0,0.745,0.333);vec3 ruby=vec3(0.878,0.118,0.282);vec3 plasma=gold*goldVeins*0.92+ruby*rubyVeins*0.38;vec3 nearWall=mix(obsidian,wallColor+plasma*gaps,clamp(uTubeVisibility,0.0,1.0));vec3 color=mix(voidColor,nearWall,fog);gl_FragColor=vec4(color,1.0);}`}
+          vertexShader={WORMHOLE_TUNNEL_VERTEX_SHADER}
+          fragmentShader={WORMHOLE_TUNNEL_FRAGMENT_SHADER}
         />
       </mesh>
     </group>
@@ -137,7 +246,8 @@ function WormholeLandmarks({ phase }: { phase: ActFourPhase }) {
       dummy.quaternion.setFromUnitVectors(zAxis, frames.tangents[frameIndex]);
       dummy.scale.setScalar(1);
       dummy.updateMatrix();
-      return { matrix: dummy.matrix.clone(), color: new THREE.Color(index % 2 === 0 ? "#ffd882" : "#ff2e55") };
+      const color = index % 4 === 0 ? "#FFF4D2" : index % 4 === 3 ? "#B80A18" : "#FFBE45";
+      return { matrix: dummy.matrix.clone(), color: new THREE.Color(color) };
     });
   }, [dummy]);
   useEffect(() => {
@@ -156,16 +266,16 @@ function WormholeLandmarks({ phase }: { phase: ActFourPhase }) {
     const active = phase === "act4_warp_in" && progress >= 0.22 && progress < 0.695;
     if (!instances.current || !material.current) return;
     instances.current.visible = active;
-    material.current.uniforms.uOpacity.value = 0.78 * smoothstep(0.24, 0.30, progress) * (1 - smoothstep(0.75, 0.79, progress));
+    material.current.uniforms.uOpacity.value = 0.76 * smoothstep(0.24, 0.30, progress) * (1 - smoothstep(0.63, 0.695, progress));
   });
   return (
     <instancedMesh ref={instances} args={[undefined, undefined, WORMHOLE_RING_COUNT]} frustumCulled={false} renderOrder={14}>
-      <torusGeometry args={[WORMHOLE_TUBE_RADIUS * 0.93, 0.055, 8, 48]} />
+      <torusGeometry args={[WORMHOLE_TUBE_RADIUS * 0.94, 0.016, 6, 48]} />
       <shaderMaterial
         ref={material}
         uniforms={{ uOpacity: { value: 0 } }}
         vertexShader={`varying vec3 vColor;varying vec3 vRingCenter;void main(){vec4 center=modelMatrix*instanceMatrix*vec4(0.0,0.0,0.0,1.0);vec4 worldPosition=modelMatrix*instanceMatrix*vec4(position,1.0);vRingCenter=center.xyz;vColor=instanceColor;gl_Position=projectionMatrix*viewMatrix*worldPosition;}`}
-        fragmentShader={`uniform float uOpacity;varying vec3 vColor;varying vec3 vRingCenter;void main(){float cameraDistance=distance(vRingCenter,cameraPosition);float nearFade=smoothstep(2.0,6.5,cameraDistance);gl_FragColor=vec4(vColor,uOpacity*nearFade);}`}
+        fragmentShader={`uniform float uOpacity;varying vec3 vColor;varying vec3 vRingCenter;void main(){float cameraDistance=distance(vRingCenter,cameraPosition);float approachFade=smoothstep(2.8,7.0,cameraDistance);float farFade=1.0-smoothstep(${(WORMHOLE_PATH_LENGTH * 0.82).toFixed(2)},${(WORMHOLE_PATH_LENGTH * 0.96).toFixed(2)},cameraDistance);gl_FragColor=vec4(vColor,uOpacity*approachFade*farFade);}`}
         transparent
         depthTest
         depthWrite={false}
@@ -190,12 +300,13 @@ function WarpNeedles({ phase }: { phase: ActFourPhase }) {
       const binormal = frames.binormals[frameIndex];
       const tangent = frames.tangents[frameIndex];
       const angle = seeded(index, 92) * Math.PI * 2;
-      const radius = WORMHOLE_TUBE_RADIUS * (0.64 + seeded(index, 93) * 0.26);
+      const radius = WORMHOLE_TUBE_RADIUS * (0.78 + seeded(index, 93) * 0.20);
       const radial = normal.clone().multiplyScalar(Math.cos(angle) * radius).addScaledVector(binormal, Math.sin(angle) * radius);
       const position = WORMHOLE_CURVE.getPointAt(u).add(radial);
       const quaternion = new THREE.Quaternion().setFromUnitVectors(zAxis, tangent);
-      const length = 4 + seeded(index, 94) * 2;
-      const color = new THREE.Color(index % 5 === 0 ? "#ff3554" : index % 3 === 0 ? "#fff6e5" : "#ffd27d");
+      const length = 4.4 + seeded(index, 94) * 2.2;
+      const paletteSlot = index % 20;
+      const color = new THREE.Color(paletteSlot < 13 ? "#FFBE45" : paletteSlot < 18 ? "#FFF4D2" : "#D9081E");
       dummy.position.copy(position);
       dummy.quaternion.copy(quaternion);
       dummy.scale.set(1, 1, length);
@@ -219,16 +330,17 @@ function WarpNeedles({ phase }: { phase: ActFourPhase }) {
     const active = phase === "act4_warp_in" && progress >= 0.24 && progress < 0.695;
     if (!instances.current || !material.current) return;
     instances.current.visible = active;
-    const dissolve = smoothstep(0.74, 0.79, progress);
+    const dissolve = 1 - smoothstep(0.62, 0.695, progress);
     const reveal = smoothstep(0.24, 0.29, progress);
     material.current.uniforms.uOpacity.value = reveal * (1 - dissolve);
-    layout.forEach((needle, index) => {
+    for (let index = 0; index < layout.length; index += 1) {
+      const needle = layout[index];
       dummy.position.copy(needle.position);
       dummy.quaternion.copy(needle.quaternion);
       dummy.scale.set(1, 1, needle.length);
       dummy.updateMatrix();
       instances.current?.setMatrixAt(index, dummy.matrix);
-    });
+    }
     instances.current.instanceMatrix.needsUpdate = true;
   });
   return (
@@ -238,7 +350,7 @@ function WarpNeedles({ phase }: { phase: ActFourPhase }) {
         ref={material}
         uniforms={{ uOpacity: { value: 0 } }}
         vertexShader={`varying vec3 vColor;varying vec3 vNeedleCenter;varying float vAlong;void main(){vec4 center=modelMatrix*instanceMatrix*vec4(0.0,0.0,0.0,1.0);vec4 worldPosition=modelMatrix*instanceMatrix*vec4(position,1.0);vNeedleCenter=center.xyz;vColor=instanceColor;vAlong=clamp(position.z+0.5,0.0,1.0);gl_Position=projectionMatrix*viewMatrix*worldPosition;}`}
-        fragmentShader={`uniform float uOpacity;varying vec3 vColor;varying vec3 vNeedleCenter;varying float vAlong;void main(){float distanceToCamera=distance(vNeedleCenter,cameraPosition);float nearFade=smoothstep(1.8,5.5,distanceToCamera);float endTaper=smoothstep(0.0,0.16,vAlong)*(1.0-smoothstep(0.84,1.0,vAlong));gl_FragColor=vec4(vColor,uOpacity*nearFade*endTaper);}`}
+        fragmentShader={`uniform float uOpacity;varying vec3 vColor;varying vec3 vNeedleCenter;varying float vAlong;void main(){float distanceToCamera=distance(vNeedleCenter,cameraPosition);float approachFade=smoothstep(1.8,5.5,distanceToCamera);float farFade=1.0-smoothstep(${(WORMHOLE_PATH_LENGTH * 0.82).toFixed(2)},${(WORMHOLE_PATH_LENGTH * 0.96).toFixed(2)},distanceToCamera);float endTaper=smoothstep(0.0,0.16,vAlong)*(1.0-smoothstep(0.84,1.0,vAlong));gl_FragColor=vec4(vColor,uOpacity*approachFade*farFade*endTaper);}`}
         transparent
         depthTest
         depthWrite={false}
@@ -251,681 +363,447 @@ function WarpNeedles({ phase }: { phase: ActFourPhase }) {
 
 function BreachFlash({ phase }: { phase: ActFourPhase }) {
   const material = useRef<THREE.ShaderMaterial>(null);
-  const phaseStart = useRef(0);
-  const lastPhase = useRef(phase);
-  useFrame(({ clock }, delta) => {
+  const phaseStart = useRef(performance.now());
+  useEffect(() => { phaseStart.current = performance.now(); }, [phase]);
+  useFrame(({ clock }) => {
     if (!material.current) return;
     const time = clock.getElapsedTime();
-    if (lastPhase.current !== phase) { lastPhase.current = phase; phaseStart.current = time; }
-    // A centered radial flash reads as a brown oval during exit, so keep this layer off.
-    const exit = 0;
-    material.current.uniforms.uOpacity.value = THREE.MathUtils.damp(material.current.uniforms.uOpacity.value, exit, 10, delta);
+    const age = (performance.now() - phaseStart.current) / 1000;
+    const sinceCutover = age - WARP_VAULT_CUTOVER_SECONDS;
+    const rise = smoothstep(-0.09, 0, sinceCutover);
+    const fade = 1 - smoothstep(0, 0.17, sinceCutover);
+    material.current.uniforms.uOpacity.value = phase === "act4_warp_in" ? rise * fade * 0.78 : 0;
     material.current.uniforms.uTime.value = time;
   });
-  return <FlashInFrontOfCamera material={material} />;
+  return <FlashInFrontOfCamera material={material} visible={phase === "act4_warp_in"} />;
 }
 
-function FlashInFrontOfCamera({ material }: { material: React.RefObject<THREE.ShaderMaterial | null> }) {
+function FlashInFrontOfCamera({ material, visible }: { material: React.RefObject<THREE.ShaderMaterial | null>; visible: boolean }) {
   const mesh = useRef<THREE.Mesh>(null);
-  useFrame(({ camera }) => {
+  const cameraDirection = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ camera, size }) => {
     if (!mesh.current) return;
-    mesh.current.position.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(2.4));
+    mesh.current.position.copy(camera.position).addScaledVector(camera.getWorldDirection(cameraDirection), 2.4);
     mesh.current.quaternion.copy(camera.quaternion);
+    const shader = material.current;
+    if (shader) shader.uniforms.uAspect.value = size.width / Math.max(1, size.height);
   });
-  return <mesh ref={mesh} frustumCulled={false} renderOrder={30}><planeGeometry args={[8, 5]} /><shaderMaterial ref={material} uniforms={{ uTime: { value: 0 }, uOpacity: { value: 0 } }} transparent depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}
+  return <mesh ref={mesh} visible={visible} frustumCulled={false} renderOrder={30}><planeGeometry args={[8, 5]} /><shaderMaterial ref={material} uniforms={{ uTime: { value: 0 }, uOpacity: { value: 0 }, uAspect: { value: 1 } }} transparent depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false}
     vertexShader={`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`}
-    fragmentShader={`uniform float uTime;uniform float uOpacity;varying vec2 vUv;void main(){vec2 p=vUv-0.5;float radial=exp(-dot(p*vec2(0.9,1.15),p*vec2(0.9,1.15))*18.0);float breath=exp(-pow((p.y+sin(uTime*0.42)*0.008)*18.0,2.0))*exp(-abs(p.x)*3.4);float pulse=0.94+0.06*sin(uTime*1.4);vec3 obsidian=vec3(0.0078,0.0039,0.0157);vec3 champagne=vec3(1.0,0.902,0.702);vec3 color=mix(obsidian,champagne,radial*0.32+breath*0.12);float alpha=clamp(radial*0.46+breath*0.12,0.0,0.58)*uOpacity*pulse;gl_FragColor=vec4(color,alpha);}`}
+    fragmentShader={`uniform float uOpacity;uniform float uAspect;varying vec2 vUv;void main(){vec2 p=vec2((vUv.x-0.5)*2.0*uAspect,(vUv.y-0.5)*2.0);float r=length(p);float glow=exp(-r*r*3.8);float wide=exp(-r*r*1.15)*0.42;float edgeFade=1.0-smoothstep(0.0,1.0,r);vec3 champagne=vec3(1.00,0.96,0.84);vec3 moltenGold=vec3(1.00,0.62,0.12);vec3 color=mix(moltenGold,champagne,glow);float alpha=clamp(glow+wide,0.0,1.0)*edgeFade*uOpacity;gl_FragColor=vec4(color,alpha);}`}
   /></mesh>;
 }
 
-const GRID_YAW = 0.34;
-const VAULT_PALETTE = { void: "#020103", mirror: "#050306", card: "#08060A", champagne: "#FFF4D2", gold: "#FFBE45", amber: "#E0861A", bronze: "#7A3C0D", ruby: "#FF2A4B", crimson: "#C90F32", wine: "#4A0614", silver: "#E8D8C3", quartz: "#524438" } as const;
+const SEA_WIDTH = 180;
+const SEA_DEPTH_SPAN = 150;
+const SEA_NEAR_DEPTH = -10;
+const SEA_WATERLINE_OFFSET = -4.2;
+const SEA_LOCAL_ORIGIN = ACT_FOUR_STAGE_BASIS.origin.clone().addScaledVector(ACT_FOUR_STAGE_BASIS.up, SEA_WATERLINE_OFFSET);
+const SEA_CENTER = SEA_LOCAL_ORIGIN.clone().addScaledVector(ACT_FOUR_STAGE_BASIS.forward, SEA_NEAR_DEPTH + SEA_DEPTH_SPAN * 0.5);
+const SEA_ORIENTATION = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+  ACT_FOUR_STAGE_BASIS.right, ACT_FOUR_STAGE_BASIS.forward, ACT_FOUR_STAGE_BASIS.up,
+));
+const CORONA_CENTER = ACT_FOUR_STAGE_BASIS.origin.clone()
+  .addScaledVector(ACT_FOUR_STAGE_BASIS.right, -0.2)
+  .addScaledVector(ACT_FOUR_STAGE_BASIS.forward, 54)
+  .addScaledVector(ACT_FOUR_STAGE_BASIS.up, SEA_WATERLINE_OFFSET);
+const CORONA_ORIENTATION = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+  ACT_FOUR_STAGE_BASIS.right, ACT_FOUR_STAGE_BASIS.up, ACT_FOUR_STAGE_BASIS.forward.clone().negate(),
+));
+const ANALYTICAL_ECLIPSE_GLSL = `
+  vec4 sampleEclipseSky(vec2 point, float time) {
+    float lx = point.x;
+    float ly = point.y;
+    float R = 10.2;
+    float r = length(vec2(lx, ly)) / R;
+    float ang = atan(ly, lx);
+    float aboveWater = step(0.0, ly) * smoothstep(-0.02, 0.03, ly);
 
-type CathedralTextures = {
-  waterfall: THREE.CanvasTexture;
-  glass: THREE.CanvasTexture;
-  nebula: THREE.CanvasTexture;
-  glint: THREE.CanvasTexture;
-  wings: Array<[THREE.CanvasTexture, THREE.CanvasTexture]>;
-};
+    float upWeight = smoothstep(0.02, 0.78, max(0.0, ly) / R);
+    float innerRim = pow(smoothstep(0.46, 0.995, r), 2.1) * (0.45 + 0.55 * upWeight);
+    float tightInnerLip = pow(smoothstep(0.86, 0.998, r), 2.8);
+    vec3 domeColor = vec3(0.004, 0.001, 0.003)
+      + vec3(0.46, 0.045, 0.012) * innerRim
+      + vec3(0.72, 0.14, 0.022) * tightInnerLip;
+    float domeAlpha = 1.0 - smoothstep(0.990, 1.006, r);
 
-function toCanvasTexture(canvas: HTMLCanvasElement, renderer: THREE.WebGLRenderer) {
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  return texture;
-}
+    float dOut = max(0.0, r - 1.0);
+    float plasma = 0.92 + 0.08 * sin(ang * 4.0 - time * 0.4) * cos(ang * 3.0 + time * 0.25);
+    float lip = exp(-pow(dOut * 16.0, 2.0));
+    float innerHalo = exp(-dOut * 5.0) * plasma;
+    float midHalo = exp(-dOut * 2.15) * plasma;
+    float farMist = exp(-dOut * 1.15);
+    float horizonGlaze = exp(-abs(ly) * 0.22) * exp(-abs(lx) * 0.055) * smoothstep(0.95, 1.08, r);
 
-function createCathedralTextures(renderer: THREE.WebGLRenderer): CathedralTextures {
-  const makeCanvas = (width: number, height: number) => {
-    const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas 2D is required for Act IV cathedral textures.");
-    return { canvas, context };
-  };
-  const fiberCanvas = makeCanvas(512, 512);
-  const aura = fiberCanvas.context.createRadialGradient(256, 256, 10, 256, 256, 250);
-  aura.addColorStop(0, "rgba(255,255,255,.2)"); aura.addColorStop(.48, "rgba(255,255,255,.06)"); aura.addColorStop(1, "rgba(255,255,255,0)");
-  fiberCanvas.context.fillStyle = aura; fiberCanvas.context.fillRect(0, 0, 512, 512); fiberCanvas.context.globalCompositeOperation = "lighter";
-  for (let i = 0; i < 32; i += 1) {
-    const x = 8 + seeded(i, 307) * 496, width = 1.5 + seeded(i, 311) * 10.5;
-    const alpha = (.18 + seeded(i, 313) * .77) * Math.exp(-(((x - 256) / 130) ** 2));
-    const fiber = fiberCanvas.context.createLinearGradient(0, 0, 0, 512);
-    fiber.addColorStop(0, "rgba(255,255,255,0)"); fiber.addColorStop(.12, `rgba(255,255,255,${alpha * .72})`);
-    fiber.addColorStop(.5, `rgba(255,255,255,${alpha})`); fiber.addColorStop(.88, `rgba(255,255,255,${alpha * .72})`); fiber.addColorStop(1, "rgba(255,255,255,0)");
-    fiberCanvas.context.fillStyle = fiber; fiberCanvas.context.fillRect(x - width / 2, 0, width, 512);
+    vec3 coronaColor = vec3(1.00, 0.95, 0.74) * lip * 1.25
+      + vec3(1.00, 0.68, 0.16) * innerHalo * 1.05
+      + vec3(0.82, 0.34, 0.04) * midHalo * 0.62
+      + vec3(0.32, 0.05, 0.01) * farMist * 0.28
+      + vec3(0.55, 0.12, 0.02) * horizonGlaze * 0.42;
+    coronaColor = min(coronaColor, vec3(1.0));
+    float outerAlpha = clamp(lip * 1.25 + innerHalo * 1.05 + midHalo * 0.62
+      + farMist * 0.28 + horizonGlaze * 0.42, 0.0, 1.0);
+    float outerFade = 1.0 - smoothstep(2.8, 4.6, dOut);
+    float edgeFade = (1.0 - smoothstep(40.0, 47.5, abs(lx)))
+      * (1.0 - smoothstep(20.0, 27.5, max(ly, 0.0)));
+    float alpha = max(domeAlpha, outerAlpha * outerFade) * aboveWater * edgeFade;
+    return vec4(mix(coronaColor, domeColor, domeAlpha), alpha);
   }
-  const beamCanvas = makeCanvas(512, 256);
-  const ends = beamCanvas.context.createLinearGradient(0, 0, 512, 0);
-  [[0, 0], [.1, .75], [.24, 1], [.8, 1], [.94, .6], [1, 0]].forEach(([at, alpha]) => ends.addColorStop(at, `rgba(255,255,255,${alpha})`));
-  beamCanvas.context.fillStyle = ends; beamCanvas.context.fillRect(0, 0, 512, 256);
-  beamCanvas.context.globalCompositeOperation = "destination-in";
-  const body = beamCanvas.context.createLinearGradient(0, 16, 0, 240);
-  [[0, .02], [.15, .16], [.5, .08], [.86, .16], [1, .02]].forEach(([at, alpha]) => body.addColorStop(at, `rgba(255,255,255,${alpha})`));
-  beamCanvas.context.fillStyle = body; beamCanvas.context.fillRect(0, 16, 512, 224); beamCanvas.context.globalCompositeOperation = "source-over";
-  for (let i = 0; i < 6; i += 1) { beamCanvas.context.fillStyle = "rgba(255,255,255,.13)"; beamCanvas.context.fillRect(18, 38 + i * 34, 476, i % 2 ? 1 : 1.5); }
-  [12, 244].forEach((y) => { const edge = beamCanvas.context.createLinearGradient(0, y - 7, 0, y + 7); edge.addColorStop(0, "rgba(255,255,255,0)"); edge.addColorStop(.5, "rgba(255,255,255,.96)"); edge.addColorStop(1, "rgba(255,255,255,0)"); beamCanvas.context.shadowColor = "rgba(255,244,210,.72)"; beamCanvas.context.shadowBlur = 7; beamCanvas.context.fillStyle = edge; beamCanvas.context.fillRect(0, y - 7, 512, 14); });
-  beamCanvas.context.shadowBlur = 0;
-  beamCanvas.context.globalCompositeOperation = "destination-in";
-  beamCanvas.context.fillStyle = ends;
-  beamCanvas.context.fillRect(0, 0, 512, 256);
-  beamCanvas.context.globalCompositeOperation = "source-over";
-  const nebulaCanvas = makeCanvas(256, 256); nebulaCanvas.context.globalCompositeOperation = "lighter";
-  for (let i = 0; i < 8; i += 1) { const x = 64 + seeded(i, 331) * 128, y = 64 + seeded(i, 337) * 128, r = 34 + seeded(i, 347) * 70; const puff = nebulaCanvas.context.createRadialGradient(x, y, 0, x, y, r); puff.addColorStop(0, "rgba(196,134,71,.17)"); puff.addColorStop(.48, "rgba(122,60,13,.11)"); puff.addColorStop(1, "rgba(122,60,13,0)"); nebulaCanvas.context.fillStyle = puff; nebulaCanvas.context.fillRect(0, 0, 256, 256); }
-  for (let i = 0; i < 180; i += 1) {
-    const x = seeded(i, 353) * 256, y = seeded(i, 359) * 256, radius = 2 + seeded(i, 367) * 12;
-    const dust = nebulaCanvas.context.createRadialGradient(x, y, 0, x, y, radius);
-    dust.addColorStop(0, `rgba(196,134,71,${0.025 + seeded(i, 373) * 0.045})`);
-    dust.addColorStop(1, "rgba(122,60,13,0)");
-    nebulaCanvas.context.fillStyle = dust; nebulaCanvas.context.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+`;
+const HORIZON_ECLIPSE_GLSL = `
+  vec4 sampleEclipseSky(vec2 point, float time) {
+    float lx = point.x;
+    float ly = point.y;
+    float R = 10.2;
+    float r = length(vec2(lx, ly)) / R;
+    float ang = atan(ly, lx);
+
+    float heightWeight = smoothstep(0.0, 0.82, max(0.0, ly) / R);
+    float innerGrad = pow(smoothstep(0.42, 0.992, r), 2.1) * (0.38 + 0.62 * heightWeight);
+    float edgeCrimson = pow(smoothstep(0.84, 0.996, r), 2.6);
+    vec3 domeCol = vec3(0.004, 0.000, 0.004)
+      + vec3(0.07, 0.0015, 0.0003) * innerGrad
+      + vec3(0.12, 0.006, 0.001) * edgeCrimson;
+    float domeMask = 1.0 - smoothstep(0.993, 1.005, r);
+
+    float dOut = max(0.0, r - 1.0);
+    float crown = pow(max(0.0, sin(clamp(ang, 0.0, 3.14159265))), 1.15);
+    float plasma = 0.95 + 0.05 * sin(ang * 5.0 - time * 0.45) * cos(ang * 3.0 + time * 0.28);
+    float lipWidth = mix(0.016, 0.030, crown);
+    float lip = exp(-pow(dOut / lipWidth, 2.0));
+    vec3 lipCol = vec3(1.00, 0.78, 0.42) * lip * 0.90;
+
+    float orangeRate = mix(10.5, 6.2, crown);
+    float orangeBand = exp(-dOut * orangeRate) * plasma;
+    vec3 orangeCol = mix(vec3(0.95, 0.27, 0.01), vec3(1.00, 0.50, 0.04), exp(-dOut * 14.0))
+      * orangeBand * 0.96;
+
+    float blendRate = mix(8.0, 5.4, crown);
+    float outerBlend = exp(-dOut * blendRate) * plasma;
+    vec3 blendCol = vec3(0.46, 0.095, 0.010) * outerBlend * 0.62;
+    float flankGlaze = exp(-max(0.0, ly) * 0.65)
+      * exp(-max(0.0, abs(lx) - R * 0.96) * 0.28)
+      * smoothstep(0.98, 1.05, r);
+    vec3 glazeCol = vec3(0.38, 0.065, 0.010) * flankGlaze * 0.38;
+
+    float maxOuterR = mix(1.48, 1.72, crown);
+    float skyCut = 1.0 - smoothstep(1.04, maxOuterR, r);
+    vec3 coronaCol = (lipCol + orangeCol + blendCol + glazeCol) * skyCut;
+    coronaCol = coronaCol / (vec3(1.0) + coronaCol * 1.25) * vec3(0.36, 0.33, 0.20);
+    float exteriorCrimson = exp(-pow((dOut - 0.035) / 0.030, 2.0))
+      * smoothstep(0.0, 0.010, dOut);
+    coronaCol += vec3(0.58, 0.018, 0.008) * exteriorCrimson * skyCut * 0.55;
+    float coreLine = exp(-pow(dOut / (lipWidth * 0.32), 2.0));
+    coronaCol += vec3(1.25, 0.98, 0.58) * coreLine * skyCut;
+    float coronaAlpha = clamp((lip + orangeBand * 0.88 + outerBlend * 0.55 + flankGlaze * 0.35)
+      * skyCut, 0.0, 1.0);
+    float aboveWater = step(0.0, ly) * smoothstep(-0.015, 0.025, ly);
+
+    vec3 finalCol = mix(coronaCol, domeCol, domeMask);
+    float finalAlpha = max(domeMask, coronaAlpha) * aboveWater * uVaultOpacity;
+    return vec4(finalCol, finalAlpha);
   }
-  const glintCanvas = makeCanvas(256, 256); const halo = glintCanvas.context.createRadialGradient(128, 128, 0, 128, 128, 118);
-  halo.addColorStop(0, "rgba(255,244,210,.86)"); halo.addColorStop(.04, "rgba(255,244,210,.48)"); halo.addColorStop(.2, "rgba(255,190,69,.18)"); halo.addColorStop(1, "rgba(255,190,69,0)"); glintCanvas.context.fillStyle = halo; glintCanvas.context.fillRect(0, 0, 256, 256);
-  const flareLine = glintCanvas.context.createLinearGradient(0, 128, 256, 128); flareLine.addColorStop(0, "rgba(255,244,210,0)"); flareLine.addColorStop(.48, "rgba(255,190,69,.3)"); flareLine.addColorStop(.5, "rgba(255,244,210,.96)"); flareLine.addColorStop(.52, "rgba(255,190,69,.3)"); flareLine.addColorStop(1, "rgba(255,244,210,0)"); glintCanvas.context.fillStyle = flareLine; glintCanvas.context.fillRect(0, 124, 256, 8);
-  const verticalFlare = glintCanvas.context.createLinearGradient(128, 0, 128, 256); verticalFlare.addColorStop(0, "rgba(255,244,210,0)"); verticalFlare.addColorStop(.48, "rgba(255,190,69,.2)"); verticalFlare.addColorStop(.5, "rgba(255,244,210,.78)"); verticalFlare.addColorStop(.52, "rgba(255,190,69,.2)"); verticalFlare.addColorStop(1, "rgba(255,244,210,0)"); glintCanvas.context.fillStyle = verticalFlare; glintCanvas.context.fillRect(124, 0, 8, 256);
-  const labels = ["FINDIT", "ZAMINSAATHI", "HOSTEL MANAGEMENT SYSTEM", "HEALTHGPT", "NOTEFLASH"];
-  const makeWing = (label: string) => { const { canvas, context } = makeCanvas(1024, 320); context.globalAlpha = .32; context.fillStyle = VAULT_PALETTE.champagne; context.textAlign = "center"; context.textBaseline = "middle"; context.font = "600 76px Arial, sans-serif"; context.fillText(label.toUpperCase(), 512, 160, 900); return toCanvasTexture(canvas, renderer); };
-  const textures: CathedralTextures = { waterfall: toCanvasTexture(fiberCanvas.canvas, renderer), glass: toCanvasTexture(beamCanvas.canvas, renderer), nebula: toCanvasTexture(nebulaCanvas.canvas, renderer), glint: toCanvasTexture(glintCanvas.canvas, renderer), wings: labels.map((_, i): [THREE.CanvasTexture, THREE.CanvasTexture] => [makeWing(labels[(i + labels.length - 1) % labels.length]), makeWing(labels[(i + 1) % labels.length])]) };
-  return textures;
-}
+`;
+const SEA_VERTEX_SHADER = `
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  void main() {
+    vUv = uv;
+    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPosition.xyz;
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }
+`;
+const SEA_FRAGMENT_SHADER = `
+  uniform float uTime;
+  uniform float uVaultOpacity;
+  uniform float uShockwaveTime;
+  uniform vec3 uCameraPos;
+  uniform vec3 uStageRight;
+  uniform vec3 uStageUp;
+  uniform vec3 uStageForward;
+  uniform vec3 uEclipseCenter;
+  uniform vec4 uPointerRipples[6];
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
 
-type ArchitecturalSlab = {
-  matrix: THREE.Matrix4;
-  bodyAlpha: number;
-  edgeAlpha: number;
-  seed: number;
-  crimson: number;
-};
+  ${ANALYTICAL_ECLIPSE_GLSL}
 
-type LightCurtain = {
-  matrix: THREE.Matrix4;
-  alpha: number;
-  seed: number;
-  tone: number;
-};
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
 
-function stationBasis(stationIndex: number) {
-  const pose = ACT_FOUR_FOLD_POSES[stationIndex] ?? ACT_FOUR_FOLD_POSES[0];
-  const forward = pose.target.clone().sub(pose.camera).normalize();
-  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
-  const gridX = right.clone().multiplyScalar(Math.cos(GRID_YAW)).addScaledVector(forward, Math.sin(GRID_YAW)).normalize();
-  const gridZ = right.clone().multiplyScalar(-Math.sin(GRID_YAW)).addScaledVector(forward, Math.cos(GRID_YAW)).normalize();
-  return { pose, forward, right, up, gridX, gridZ };
-}
+  float valueNoise2D(vec2 p) {
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(cell);
+    float b = hash21(cell + vec2(1.0, 0.0));
+    float c = hash21(cell + vec2(0.0, 1.0));
+    float d = hash21(cell + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
 
-function createPlaneMatrix(position: THREE.Vector3, across: THREE.Vector3, along: THREE.Vector3, width: number, length: number) {
-  const xAxis = across.clone().normalize();
-  const yAxis = along.clone().addScaledVector(xAxis, -along.dot(xAxis)).normalize();
-  const normal = new THREE.Vector3().crossVectors(xAxis, yAxis).normalize();
-  const basis = new THREE.Matrix4().makeBasis(xAxis, yAxis, normal);
-  const quaternion = new THREE.Quaternion().setFromRotationMatrix(basis);
-  return new THREE.Matrix4().compose(position, quaternion, new THREE.Vector3(width, length, 1));
-}
+  float orientedWave(vec2 p, float angle, float frequency, float speed, float time) {
+    vec2 direction = vec2(cos(angle), sin(angle));
+    return sin(dot(p, direction) * frequency + time * speed);
+  }
 
-function createArchitecturalSlabGeometry() {
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute([
-    -0.5, -0.5, 0, 0.5, -0.5, 0,
-    -0.14, 0.5, 0, 0.14, 0.5, 0,
-  ], 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([
-    0, 0, 1, 0, 0, 1, 1, 1,
-  ], 2));
-  geometry.setIndex([0, 1, 2, 1, 3, 2]);
-  geometry.computeVertexNormals();
-  return geometry;
-}
+  float liquidHeight(vec2 xz, float time) {
+    float microFade = 1.0 - smoothstep(38.0, 108.0, max(xz.y, 0.0));
+    vec2 base = vec2(xz.x * 0.56, xz.y);
+    vec2 warp = vec2(
+      valueNoise2D(base * 0.18 + vec2(time * 0.018, 3.7)),
+      valueNoise2D(base * 0.18 + vec2(-2.9, -time * 0.015))
+    ) - 0.5;
+    vec2 p = base + warp * 0.86;
+    float broad = 0.25 * orientedWave(p, 0.244, 0.24, 0.22, time)
+      + 0.19 * orientedWave(p, -0.332, 0.43, -0.28, time)
+      + 0.14 * orientedWave(p, 0.541, 0.76, 0.34, time)
+      + 0.10 * orientedWave(p, -0.471, 1.18, -0.39, time)
+      + 0.065 * orientedWave(p, 0.733, 1.82, 0.48, time) * microFade
+      + 0.042 * orientedWave(p, -0.628, 2.55, -0.54, time) * microFade;
+    float noiseSwell = (valueNoise2D(p * 0.24 + vec2(time * 0.012, -time * 0.009)) - 0.5) * 0.22;
+    float noiseRipples = (valueNoise2D(p * 1.12 + vec2(-time * 0.046, time * 0.038)) - 0.5) * 0.10 * microFade;
+    float fineShimmer = (valueNoise2D(p * 2.6 + vec2(time * 0.075, -time * 0.061)) - 0.5) * 0.035 * microFade;
+    return broad + noiseSwell + noiseRipples + fineShimmer;
+  }
 
-function buildArchitecturalSlabs(stationIndex: number) {
-  const { pose, forward, up, gridX, gridZ } = stationBasis(stationIndex);
-  const slabs: ArchitecturalSlab[] = [];
-  const addSlab = ({ axis, x, y, depth, width, length, crimson = false, index }: {
-    axis: "x" | "z"; x: number; y: number; depth: number; width: number; length: number; crimson?: boolean; index: number;
-  }) => {
-    const across = axis === "x" ? gridX : gridZ;
-    const center = pose.camera.clone()
-      .addScaledVector(forward, depth)
-      .addScaledVector(gridX, x)
-      .addScaledVector(up, y);
-    slabs.push({
-      matrix: createPlaneMatrix(center, across, up, width, length),
-      bodyAlpha: 0.05 + seeded(index + stationIndex * 61, 173) * 0.04,
-      edgeAlpha: 0.09 + seeded(index + stationIndex * 67, 179) * 0.075,
-      seed: seeded(index + stationIndex * 71, 181),
-      crimson: Number(crimson),
-    });
-  };
+  float rightPoolEnvelope(float r) {
+    return (1.0 - smoothstep(4.15, 4.6, r)) * smoothstep(0.25, 0.9, r);
+  }
 
-  // Orthogonal smoked-glass sheets follow only the yawed cathedral grid axes.
-  const perspectiveSlabs = [
-    { axis: "x" as const, x: 8.8, y: 8.1, width: 7.2, crimson: false },
-    { axis: "x" as const, x: -8.8, y: 7.6, width: 6.4, crimson: false },
-    { axis: "z" as const, x: -8.8, y: -8.1, width: 8.0, crimson: false },
-    { axis: "z" as const, x: 8.8, y: -8.4, width: 7.2, crimson: true },
-  ];
-  perspectiveSlabs.forEach((slab, index) => addSlab({
-    ...slab,
-    depth: 29.6,
-    length: 56.8,
-    index,
-  }));
+  vec3 safeNormalize(vec3 value, vec3 fallbackValue) {
+    float magnitudeSquared = dot(value, value);
+    return magnitudeSquared > 1e-10 ? value * inversesqrt(magnitudeSquared) : fallbackValue;
+  }
 
-  // Six vertical prism pillars flank the monolith; their long axis is exactly up.
-  const pillars = [
-    { x: -13.5, depth: 18, width: 2.8, crimson: false },
-    { x: 13.2, depth: 22, width: 2.8, crimson: true },
-    { x: -14.2, depth: 28, width: 3.2, crimson: false },
-    { x: 14.0, depth: 34, width: 3.0, crimson: false },
-    { x: -12.8, depth: 40, width: 2.6, crimson: true },
-    { x: 13.0, depth: 44, width: 3.0, crimson: false },
-  ];
-  pillars.forEach((pillar, index) => {
-    const center = pose.camera.clone().addScaledVector(gridX, pillar.x).addScaledVector(forward, pillar.depth);
-    slabs.push({
-      matrix: createPlaneMatrix(center, gridX, up, pillar.width, 48 + seeded(index, 191) * 14),
-      bodyAlpha: 0.025 + seeded(index, 193) * 0.02,
-      edgeAlpha: 0.07 + seeded(index, 197) * 0.07,
-      seed: seeded(index, 199),
-      crimson: Number(pillar.crimson),
-    });
-  });
+  void main() {
+    float x = (vUv.x - 0.5) * 180.0;
+    float depth = vUv.y * 150.0 - 10.0;
+    vec2 seaXZ = vec2(x, depth);
+    float waveAmp = mix(0.43, 0.14, smoothstep(8.0, 82.0, depth));
+    float epsilon = 0.055;
+    float h = liquidHeight(seaXZ, uTime) * waveAmp;
+    float dHx = (liquidHeight(seaXZ + vec2(epsilon, 0.0), uTime)
+      - liquidHeight(seaXZ - vec2(epsilon, 0.0), uTime)) / (2.0 * epsilon);
+    float dHz = (liquidHeight(seaXZ + vec2(0.0, epsilon), uTime)
+      - liquidHeight(seaXZ - vec2(0.0, epsilon), uTime)) / (2.0 * epsilon);
 
-  const geometry = createArchitecturalSlabGeometry();
-  const attributes: Array<[string, Float32Array]> = [
-    ["aBodyAlpha", new Float32Array(slabs.map((slab) => slab.bodyAlpha))],
-    ["aEdgeAlpha", new Float32Array(slabs.map((slab) => slab.edgeAlpha))],
-    ["aGlassSeed", new Float32Array(slabs.map((slab) => slab.seed))],
-    ["aGlassCrimson", new Float32Array(slabs.map((slab) => slab.crimson))],
-  ];
-  attributes.forEach(([name, values]) => geometry.setAttribute(name, new THREE.InstancedBufferAttribute(values, 1)));
-  return { slabs, geometry };
-}
+    vec2 sculptureCenter = vec2(5.4, 14.5);
+    vec2 sculptureDelta = seaXZ - sculptureCenter;
+    float sculptureR = length(sculptureDelta);
+    vec2 sculptureDirection = sculptureR > 0.001 ? sculptureDelta / sculptureR : vec2(0.0);
+    float sculptureEnvelope = rightPoolEnvelope(sculptureR);
+    float ripplePhase = sculptureR * 4.8 - uTime * 1.15;
+    float ripplePhaseWidth = max(fwidth(ripplePhase), 0.02);
+    float ripWave = sin(ripplePhase) * exp(-ripplePhaseWidth * 0.28);
+    dHx += sculptureDirection.x * ripWave * sculptureEnvelope * 0.24;
+    dHz += sculptureDirection.y * ripWave * sculptureEnvelope * 0.24;
+    float lightFacing = 0.25 + 0.75 * (1.0 - smoothstep(-0.25, 0.95, sculptureDirection.x));
+    float rippleSharpness = mix(10.0, 7.5, smoothstep(2.0, 4.6, sculptureR));
+    float rippleSpecular = pow(max(0.0, ripWave), rippleSharpness) * sculptureEnvelope * (0.28 + 0.55 * lightFacing);
+    float shimmerNoise = valueNoise2D(seaXZ * 1.4 + vec2(uTime * 0.16, -uTime * 0.12));
+    float sculptureShimmer = exp(-dot(sculptureDelta, sculptureDelta) / 5.8)
+      * (0.5 + 0.5 * sin(uTime * 1.8 + shimmerNoise * 5.0)) * (0.55 + shimmerNoise * 0.45);
 
-function buildLightCurtains(stationIndex: number) {
-  const { pose, forward, up, gridX } = stationBasis(stationIndex);
-  const curtains: LightCurtain[] = [];
-  const add = (x: number, width: number, length: number, alpha: number, color: string, index: number) => {
-    const center = pose.camera.clone().addScaledVector(gridX, x).addScaledVector(up, (seeded(index, 223) - .5) * .3).addScaledVector(forward, 12.5 + seeded(index, 227) * 13.5);
-    const tone = color === VAULT_PALETTE.amber ? 1 : color === VAULT_PALETTE.crimson ? 2 : color === VAULT_PALETTE.ruby ? 3 : color === VAULT_PALETTE.champagne ? 4 : 0;
-    curtains.push({ matrix: createPlaneMatrix(center, gridX, up, width, length), alpha, seed: seeded(index + stationIndex * 83, 211), tone });
-  };
-  // Seventeen zero-degree vertical curtains: gold waterfall, three champagne core fibers, ruby fall, and three gold accents.
-  [-2.8, -2.1, -1.35, -.55, .2].forEach((x, i) => add(x, 2.5 + seeded(i, 229) * 2.7, 56 + seeded(i, 233) * 14, .5 + seeded(i, 239) * .12, i % 2 ? VAULT_PALETTE.amber : VAULT_PALETTE.gold, i));
-  [-1.9, -.85, .2].forEach((x, i) => add(x, .22 + seeded(i, 379) * .22, 56 + seeded(i, 233) * 14, .66 + seeded(i, 383) * .06, VAULT_PALETTE.champagne, 5 + i));
-  [.9, 1.45, 2, 2.6, 3.1, 3.6].forEach((x, i) => add(x, 1.6 + seeded(i, 389) * 1.6, 56 + seeded(i, 233) * 14, .42 + seeded(i, 397) * .22, i % 2 ? VAULT_PALETTE.ruby : VAULT_PALETTE.crimson, 8 + i));
-  [4.4, 5, 5.6].forEach((x, i) => add(x, .65 + seeded(i, 401) * .65, 56 + seeded(i, 233) * 14, .3 + seeded(i, 409) * .16, i === 1 ? VAULT_PALETTE.champagne : VAULT_PALETTE.gold, 14 + i));
-  const geometry = new THREE.PlaneGeometry(1, 1);
-  geometry.setAttribute("aCurtainAlpha", new THREE.InstancedBufferAttribute(new Float32Array(curtains.map((item) => item.alpha)), 1));
-  geometry.setAttribute("aCurtainSeed", new THREE.InstancedBufferAttribute(new Float32Array(curtains.map((item) => item.seed)), 1));
-   geometry.setAttribute("aCurtainTone", new THREE.InstancedBufferAttribute(new Float32Array(curtains.map((item) => item.tone)), 1));
-  return { curtains, geometry };
-}
+    float pointerEnergy = 0.0;
+    vec2 pointerGradient = vec2(0.0);
+    for (int i = 0; i < 6; i++) {
+      float rawAge = uTime - uPointerRipples[i].z;
+      float age = max(rawAge, 0.0);
+      float ringR = age * 4.2;
+      vec2 rippleDelta = seaXZ - uPointerRipples[i].xy;
+      float dist = max(length(rippleDelta), 0.001);
+      float crest = exp(-pow((dist - ringR) / 0.16, 2.0)) * exp(-age * 1.25)
+        * step(0.0, rawAge) * (1.0 - smoothstep(1.8, 1.9, age));
+      pointerEnergy += crest * uPointerRipples[i].w;
+      float crestSlope = -2.0 * (dist - ringR) / (0.16 * 0.16) * crest * uPointerRipples[i].w;
+      pointerGradient += rippleDelta / dist * crestSlope;
+    }
+    dHx += pointerGradient.x * 0.015;
+    dHz += pointerGradient.y * 0.015;
 
-function stationCrossfadeWeight(stationIndex: number, projectIndex: number, foldFromIndex: number, foldStartedAt: number, isFolding: boolean) {
-  const t = isFolding && foldStartedAt > 0 ? clamp((performance.now() - foldStartedAt) / 900) : 1;
-  const eased = smoothstep(0, 1, t);
-  return isFolding
-    ? stationIndex === foldFromIndex ? 1 - eased : stationIndex === projectIndex ? eased : 0
-    : stationIndex === projectIndex ? 1 : 0;
-}
+    float rawShockAge = uTime - uShockwaveTime;
+    float shockAge = max(rawShockAge, 0.0);
+    float shockR = shockAge * 18.0;
+    float shockDist = length(seaXZ - sculptureCenter);
+    float shockCrest = exp(-pow((shockDist - shockR) / 0.28, 2.0)) * exp(-shockAge * 1.6)
+      * step(0.0, rawShockAge) * (1.0 - smoothstep(2.6, 2.9, shockAge));
+    vec2 shockDirection = shockDist > 0.001 ? (seaXZ - sculptureCenter) / shockDist : vec2(0.0);
+    float shockSlope = -2.0 * (shockDist - shockR) / (0.28 * 0.28) * shockCrest;
+    dHx += shockDirection.x * shockSlope * 0.02;
+    dHz += shockDirection.y * shockSlope * 0.02;
 
-function StationArchitecturalSlabs({ stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding, exitOpacityRef }: {
-  stationIndex: number; projectIndex: number; foldFromIndex: number; foldStartedAt: number; isFolding: boolean;
+    vec3 N = safeNormalize(uStageUp - dHx * waveAmp * uStageRight - dHz * waveAmp * uStageForward, uStageUp);
+    vec3 surface = vWorldPos + uStageUp * (h + ripWave * sculptureEnvelope * 0.025);
+    vec3 V = safeNormalize(surface - uCameraPos, uStageForward);
+    vec3 viewToCamera = -V;
+    vec3 ray = reflect(V, N);
+    float rayUp = dot(ray, uStageUp);
+    if (rayUp < 0.001) ray = safeNormalize(ray + uStageUp * (0.001 - rayUp), uStageUp);
+    float fresnel = 0.14 + 0.86 * pow(max(1.0 - clamp(dot(viewToCamera, N), 0.0, 1.0), 0.0001), 3.6);
+
+    vec3 reflectedSky = vec3(0.003, 0.002, 0.004);
+    float reflectedCoverage = 0.0;
+    float planeDenom = dot(ray, uStageForward);
+    if (abs(planeDenom) > 0.0001) {
+      float hitT = dot(uEclipseCenter - surface, uStageForward) / planeDenom;
+      if (hitT > 0.0) {
+        vec3 hit = surface + ray * hitT;
+        vec3 hitLocal = hit - uEclipseCenter;
+        vec2 hitPoint = vec2(dot(hitLocal, uStageRight), dot(hitLocal, uStageUp));
+        vec2 blurOffset = clamp(vec2(dHx, dHz) * 0.42, vec2(-0.52), vec2(0.52));
+        vec4 reflectionTap0 = sampleEclipseSky(hitPoint, uTime);
+        vec4 reflectionTap1 = sampleEclipseSky(hitPoint + blurOffset, uTime);
+        vec4 reflectionTap2 = sampleEclipseSky(hitPoint - blurOffset, uTime);
+        reflectedCoverage = reflectionTap0.a * 0.50 + reflectionTap1.a * 0.25 + reflectionTap2.a * 0.25;
+        reflectedSky = reflectionTap0.rgb * reflectionTap0.a * 0.50
+          + reflectionTap1.rgb * reflectionTap1.a * 0.25
+          + reflectionTap2.rgb * reflectionTap2.a * 0.25;
+        float flankTint = exp(-pow((abs(hitPoint.x) - 10.8) / 2.4, 2.0)) * smoothstep(0.0, 1.0, hitPoint.y);
+        reflectedSky += vec3(0.14, 0.012, 0.006) * flankTint * reflectedCoverage;
+      }
+    }
+
+    float reflectionMask = 1.0 - smoothstep(68.0, 102.0, depth);
+    float reflection = fresnel * reflectedCoverage * reflectionMask;
+    vec3 reflectedColor = reflectedSky / max(reflectedCoverage, 0.001);
+    vec3 lightDirection = safeNormalize(uEclipseCenter - surface, uStageUp);
+    float eclipseFacing = max(dot(N, lightDirection), 0.0);
+    float wetGlint = pow(max(dot(reflect(-lightDirection, N), viewToCamera), 0.0), 42.0) * eclipseFacing;
+    float pointerGlint = pow(max(pointerEnergy, 0.0), 2.0) * 0.035;
+    float shockGlint = shockCrest * 0.08;
+    vec3 color = vec3(0.003, 0.002, 0.004)
+      + reflectedColor * reflection
+      + vec3(1.0, 0.94, 0.72) * wetGlint * 0.075
+      + vec3(1.0, 0.74, 0.28) * rippleSpecular * 0.16
+      + vec3(1.0, 0.69, 0.29) * sculptureShimmer * 0.035
+      + vec3(1.0, 0.82, 0.46) * pointerGlint
+      + vec3(1.0, 0.74, 0.28) * shockGlint
+      + vec3(0.62, 0.035, 0.045) * shockGlint * 0.35;
+    if (!(color.r >= 0.0)) color.r = 0.0;
+    if (!(color.g >= 0.0)) color.g = 0.0;
+    if (!(color.b >= 0.0)) color.b = 0.0;
+    color = clamp(color, vec3(0.0), vec3(1.0));
+
+    float edgeX = smoothstep(0.0, 0.08, vUv.x) * (1.0 - smoothstep(0.92, 1.0, vUv.x));
+    float farHorizonFade = 1.0 - smoothstep(0.78, 1.0, vUv.y);
+    float alpha = edgeX * farHorizonFade * uVaultOpacity;
+    if (!(alpha >= 0.0)) alpha = 0.0;
+    alpha = clamp(alpha, 0.0, 1.0);
+    gl_FragColor = vec4(color, alpha);
+  }
+`;
+const CORONA_VERTEX_SHADER = `
+  varying vec3 vLocalPos;
+  void main() {
+    vLocalPos = position;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const CORONA_FRAGMENT_SHADER = `
+  uniform float uTime;
+  uniform float uVaultOpacity;
+  varying vec3 vLocalPos;
+  ${HORIZON_ECLIPSE_GLSL}
+  void main() {
+    vec4 eclipse = sampleEclipseSky(vLocalPos.xy, uTime);
+    gl_FragColor = vec4(eclipse.rgb, eclipse.a);
+  }
+`;
+const SEA_RIPPLE_COUNT = 6;
+
+function ObsidianMirrorSea({ exitOpacityRef, shockwaveStartedAtRef }: {
   exitOpacityRef: React.RefObject<number>;
+  shockwaveStartedAtRef: React.RefObject<number>;
 }) {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const material = useRef<THREE.ShaderMaterial>(null);
-  const layout = useMemo(() => buildArchitecturalSlabs(stationIndex), [stationIndex]);
-  useEffect(() => {
-    if (!mesh.current) return;
-    layout.slabs.forEach((slab, index) => mesh.current?.setMatrixAt(index, slab.matrix));
-    mesh.current.instanceMatrix.needsUpdate = true;
-  }, [layout]);
-  useEffect(() => () => layout.geometry.dispose(), [layout]);
-  useFrame(({ clock }) => {
-    if (!mesh.current || !material.current) return;
-    const weight = stationCrossfadeWeight(stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding);
-    mesh.current.visible = weight > 0.001;
-    material.current.uniforms.uTime.value = clock.getElapsedTime();
-    material.current.uniforms.uOpacity.value = weight * exitOpacityRef.current;
-  });
-  return <instancedMesh ref={mesh} args={[layout.geometry, undefined, layout.slabs.length]} frustumCulled={false} renderOrder={3}>
-    <shaderMaterial
-      ref={material}
-      uniforms={{ uTime: { value: 0 }, uOpacity: { value: 0 } }}
-      transparent depthWrite={false} depthTest side={THREE.DoubleSide} blending={THREE.NormalBlending} toneMapped={false}
-      // Rim falloff is exp(-edgeDistance² * 26²); alpha mixes smoked body/rim then applies end, fold, and exit fades.
-      vertexShader={"attribute float aBodyAlpha;attribute float aEdgeAlpha;attribute float aGlassSeed;attribute float aGlassCrimson;varying vec2 vUv;varying float vBodyAlpha;varying float vEdgeAlpha;varying float vGlassSeed;varying float vGlassCrimson;void main(){vUv=uv;vBodyAlpha=aBodyAlpha;vEdgeAlpha=aEdgeAlpha;vGlassSeed=aGlassSeed;vGlassCrimson=aGlassCrimson;vec4 world=modelMatrix*instanceMatrix*vec4(position,1.0);gl_Position=projectionMatrix*viewMatrix*world;}"}
-  fragmentShader={"uniform float uTime;uniform float uOpacity;varying vec2 vUv;varying float vBodyAlpha;varying float vEdgeAlpha;varying float vGlassSeed;varying float vGlassCrimson;void main(){float edgeL=exp(-pow(vUv.x*26.0,2.0));float edgeR=exp(-pow((1.0-vUv.x)*26.0,2.0));float rim=clamp(edgeL+edgeR,0.0,1.0);float ends=smoothstep(0.0,0.14,vUv.y)*smoothstep(1.0,0.84,vUv.y);float slowSheen=0.5+0.5*cos(vUv.y*4.6+vUv.x*2.2+vGlassSeed*6.28318+uTime*0.12);vec3 goldBody=vec3(0.4784,0.2353,0.0510);vec3 goldSheen=vec3(0.8784,0.5255,0.1020);vec3 goldRim=vec3(1.0,0.7451,0.2706);vec3 rubyBody=vec3(0.2902,0.0235,0.0784);vec3 rubySheen=vec3(0.7882,0.0588,0.1961);vec3 rubyRim=vec3(1.0,0.1647,0.2941);vec3 body=mix(goldBody,rubyBody,vGlassCrimson);vec3 sheen=mix(goldSheen,rubySheen,vGlassCrimson);vec3 edge=mix(goldRim,rubyRim,vGlassCrimson);vec3 col=mix(body,sheen,0.08+slowSheen*0.2);col=mix(col,edge,rim*0.92);float alpha=mix(vBodyAlpha,vEdgeAlpha,rim)*ends*uOpacity;gl_FragColor=vec4(col,alpha);}"}
-    />
-  </instancedMesh>;
-}
-
-function StationLightCurtains({ stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding, exitOpacityRef, texture }: {
-  stationIndex: number; projectIndex: number; foldFromIndex: number; foldStartedAt: number; isFolding: boolean;
-  exitOpacityRef: React.RefObject<number>; texture: THREE.CanvasTexture;
-}) {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const material = useRef<THREE.ShaderMaterial>(null);
-  const layout = useMemo(() => buildLightCurtains(stationIndex), [stationIndex]);
-  useEffect(() => {
-    if (!mesh.current) return;
-    layout.curtains.forEach((curtain, index) => mesh.current?.setMatrixAt(index, curtain.matrix));
-    mesh.current.instanceMatrix.needsUpdate = true;
-  }, [layout]);
-  useEffect(() => () => layout.geometry.dispose(), [layout]);
-  useFrame(({ clock }) => {
-    if (!mesh.current || !material.current) return;
-    const weight = stationCrossfadeWeight(stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding);
-    mesh.current.visible = weight > 0.001;
-    material.current.uniforms.uTime.value = clock.getElapsedTime();
-    material.current.uniforms.uOpacity.value = weight * exitOpacityRef.current;
-  });
-  return <instancedMesh ref={mesh} args={[layout.geometry, undefined, layout.curtains.length]} frustumCulled={false} renderOrder={4}>
-    <shaderMaterial
-      ref={material}
-      uniforms={{ uTime: { value: 0 }, uOpacity: { value: 0 }, uMap: { value: texture } }}
-      transparent depthTest depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false}
-      // Envelope = exp(-d² * 2.2); alpha multiplies silk, tapered ends, fold weight, and vault exit opacity.
-      vertexShader={"attribute float aCurtainAlpha;attribute float aCurtainSeed;attribute float aCurtainTone;varying vec2 vUv;varying float vCurtainAlpha;varying float vCurtainSeed;varying float vCurtainTone;void main(){vUv=uv;vCurtainAlpha=aCurtainAlpha;vCurtainSeed=aCurtainSeed;vCurtainTone=aCurtainTone;vec4 world=modelMatrix*instanceMatrix*vec4(position,1.0);gl_Position=projectionMatrix*viewMatrix*world;}"}
-      fragmentShader={"uniform sampler2D uMap;uniform float uTime;uniform float uOpacity;varying vec2 vUv;varying float vCurtainAlpha;varying float vCurtainSeed;varying float vCurtainTone;void main(){vec4 fiber=texture2D(uMap,vUv);float ends=smoothstep(0.0,0.12,vUv.y)*(1.0-smoothstep(0.88,1.0,vUv.y));float flow=0.94+0.06*sin(uTime*0.4+vCurtainSeed*6.28318);vec3 gold=vec3(1.0,0.745,0.27);vec3 amber=vec3(0.878,0.525,0.102);vec3 crimson=vec3(0.788,0.059,0.196);vec3 ruby=vec3(1.0,0.165,0.294);vec3 whiteGold=vec3(1.0,0.957,0.824);vec3 tint=vCurtainTone>3.5?whiteGold:vCurtainTone>2.5?ruby:vCurtainTone>1.5?crimson:vCurtainTone>0.5?amber:gold;gl_FragColor=vec4(tint*fiber.rgb,fiber.a*ends*vCurtainAlpha*uOpacity*flow);}"}
-    />
-  </instancedMesh>;
-}
-
-function StationLightStrata({
-  stationIndex,
-  projectIndex,
-  foldFromIndex,
-  foldStartedAt,
-  isFolding,
-  exitOpacityRef,
-  textures,
-}: {
-  stationIndex: number;
-  projectIndex: number;
-  foldFromIndex: number;
-  foldStartedAt: number;
-  isFolding: boolean;
-  exitOpacityRef: React.RefObject<number>;
-  textures: CathedralTextures;
-}) {
-  return (
-    <>
-      <StationArchitecturalSlabs {...{ stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding, exitOpacityRef }} />
-      <StationLightCurtains {...{ stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding, exitOpacityRef }} texture={textures.waterfall} />
-    </>
+  const materialRef = useRef<THREE.ShaderMaterial>(null);
+  const rippleSlot = useRef(0);
+  const lastSpawnAt = useRef(Number.NEGATIVE_INFINITY);
+  const lastHit = useRef(new THREE.Vector2());
+  const hasLastHit = useRef(false);
+  const uniforms = useMemo(() => ({
+    uTime: { value: 0 },
+    uVaultOpacity: { value: 1 },
+    uShockwaveTime: { value: -10 },
+    uCameraPos: { value: new THREE.Vector3() },
+    uStageRight: { value: ACT_FOUR_STAGE_BASIS.right },
+    uStageUp: { value: ACT_FOUR_STAGE_BASIS.up },
+    uStageForward: { value: ACT_FOUR_STAGE_BASIS.forward },
+    uEclipseCenter: { value: CORONA_CENTER },
+    uPointerRipples: { value: Array.from({ length: SEA_RIPPLE_COUNT }, () => new THREE.Vector4(-1000, -1000, -100, 0)) },
+  }), []);
+  const hitPoint = useMemo(() => new THREE.Vector3(), []);
+  const hitOffset = useMemo(() => new THREE.Vector3(), []);
+  const seaPlane = useMemo(
+    () => new THREE.Plane().setFromNormalAndCoplanarPoint(ACT_FOUR_STAGE_BASIS.up, SEA_LOCAL_ORIGIN),
+    [],
   );
-}
-
-function buildStardust(stationIndex: number, count = 2600) {
-  const positions = new Float32Array(count * 3);
-  const sizes = new Float32Array(count);
-  const phases = new Float32Array(count);
-  const colors = new Float32Array(count * 3);
-  const pose = ACT_FOUR_FOLD_POSES[stationIndex] ?? ACT_FOUR_FOLD_POSES[0];
-  const forward = pose.target.clone().sub(pose.camera).normalize();
-  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
-  const gridX = right.clone().multiplyScalar(Math.cos(GRID_YAW)).addScaledVector(forward, Math.sin(GRID_YAW)).normalize();
-
-  for (let i = 0; i < count; i += 1) {
-    const flank = i < Math.round(count * 0.75);
-    const side = seeded(i, stationIndex * 17 + 31) < 0.5 ? -1 : 1;
-    const flankSpread = Math.pow(seeded(i, stationIndex * 19 + 32), 1.35);
-    const x = side * (flank
-      ? 3.2 + flankSpread * 8.5
-      : 11.2 + seeded(i, stationIndex * 23 + 33) * 12.0);
-    const y = flank
-      ? -17.0 + seeded(i, stationIndex * 29 + 34) * 34.0
-      : -18.0 + seeded(i, stationIndex * 31 + 35) * 36.0;
-    const depth = flank
-      ? 6.0 + seeded(i, stationIndex * 37 + 36) * 32.0
-      : 36.0 + seeded(i, stationIndex * 41 + 37) * 34.0;
-    const point = pose.camera.clone()
-      .addScaledVector(forward, depth)
-      .addScaledVector(gridX, x)
-      .addScaledVector(up, y);
-    positions.set(point.toArray(), i * 3);
-    sizes[i] = 1.1 + seeded(i, 43) * 1.9;
-    phases[i] = seeded(i, 47) * Math.PI * 2;
-    const tintSlot = i % 20;
-    const color = new THREE.Color(tintSlot < 11 ? VAULT_PALETTE.gold : tintSlot < 16 ? VAULT_PALETTE.amber : tintSlot < 19 ? VAULT_PALETTE.champagne : VAULT_PALETTE.ruby);
-    colors.set([color.r, color.g, color.b], i * 3);
-  }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
-  geometry.setAttribute("aPhase", new THREE.BufferAttribute(phases, 1));
-  geometry.setAttribute("aColor", new THREE.BufferAttribute(colors, 3));
-  return geometry;
-}
-
-function CathedralStardust({ stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding, exitOpacityRef }: {
-  stationIndex: number;
-  projectIndex: number;
-  foldFromIndex: number;
-  foldStartedAt: number;
-  isFolding: boolean;
-  exitOpacityRef: React.RefObject<number>;
-}) {
-  const material = useRef<THREE.ShaderMaterial>(null);
-  const gl = useThree((state) => state.gl);
-  const geometry = useMemo(() => buildStardust(stationIndex), [stationIndex]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-  useFrame(({ clock }) => {
-    if (!material.current) return;
-    const weight = stationCrossfadeWeight(stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding);
-    material.current.uniforms.uTime.value = clock.getElapsedTime();
-    material.current.uniforms.uOpacity.value = weight * exitOpacityRef.current;
-  });
-  return (
-    <points geometry={geometry} frustumCulled={false} renderOrder={5}>
-      <shaderMaterial
-        ref={material}
-        transparent
-        depthWrite={false}
-        depthTest
-        toneMapped={false}
-        blending={THREE.AdditiveBlending}
-        uniforms={{ uTime: { value: 0 }, uOpacity: { value: 0 }, uPixelRatio: { value: Math.min(gl.getPixelRatio(), 2) } }}
-        // Perspective scaling retains the requested 1.1–3.0 DPR-scaled pinpoint range.
-        vertexShader={"attribute float aSize;attribute float aPhase;attribute vec3 aColor;uniform float uTime;uniform float uPixelRatio;varying float vTwinkle;varying vec3 vColor;void main(){vec3 p=position;p.x+=sin(uTime*0.14+aPhase)*0.12;p.y+=cos(uTime*0.11+aPhase*1.7)*0.09;p.z+=sin(uTime*0.08+aPhase*0.7)*0.08;vec4 mvPosition=modelViewMatrix*vec4(p,1.0);vColor=aColor;vTwinkle=0.82+0.18*sin(uTime*1.1+aPhase);float depthScale=16.0/max(10.0,-mvPosition.z);gl_PointSize=clamp(aSize*uPixelRatio*depthScale,1.1*uPixelRatio,3.0*uPixelRatio);gl_Position=projectionMatrix*mvPosition;}"}
-        fragmentShader={"uniform float uOpacity;varying float vTwinkle;varying vec3 vColor;void main(){float d=length(gl_PointCoord-0.5)*2.0;if(d>1.0)discard;float glow=exp(-d*d*5.2);float alpha=glow*vTwinkle*uOpacity;gl_FragColor=vec4(vColor,alpha);}"}
-      />
-    </points>
-  );
-}
-
-function buildStationIntersectionFlares(stationIndex: number) {
-  const pose = ACT_FOUR_FOLD_POSES[stationIndex] ?? ACT_FOUR_FOLD_POSES[0];
-  const forward = pose.target.clone().sub(pose.camera).normalize();
-  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
-  const cameraNormal = forward.clone().negate();
-  const points = [
-    [-4.8, 4.7, 13.5, 1.1], [-1.2, 5.5, 16.0, 0.95], [4.7, -4.5, 15.0, 1.2], [2.0, -5.2, 17.0, 1.0],
-  ] as const;
-  const matrices = points.map(([x, y, depth, size]) => {
-    const position = pose.camera.clone().addScaledVector(right, x).addScaledVector(up, y).addScaledVector(forward, depth);
-    const basis = new THREE.Matrix4().makeBasis(right, up, cameraNormal);
-    const quaternion = new THREE.Quaternion().setFromRotationMatrix(basis);
-    return new THREE.Matrix4().compose(position, quaternion, new THREE.Vector3(size, size, 1));
-  });
-  return { geometry: new THREE.PlaneGeometry(1, 1), matrices };
-}
-
-function StationIntersectionFlares({ stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding, exitOpacityRef }: {
-  stationIndex: number;
-  projectIndex: number;
-  foldFromIndex: number;
-  foldStartedAt: number;
-  isFolding: boolean;
-  exitOpacityRef: React.RefObject<number>;
-}) {
-  const mesh = useRef<THREE.InstancedMesh>(null);
-  const material = useRef<THREE.ShaderMaterial>(null);
-  const layout = useMemo(() => buildStationIntersectionFlares(stationIndex), [stationIndex]);
-  useEffect(() => {
-    if (!mesh.current) return;
-    layout.matrices.forEach((matrix, index) => mesh.current?.setMatrixAt(index, matrix));
-    mesh.current.instanceMatrix.needsUpdate = true;
-  }, [layout]);
-  useEffect(() => () => layout.geometry.dispose(), [layout]);
-  useFrame(({ clock }) => {
-    if (!mesh.current || !material.current) return;
-    const t = isFolding && foldStartedAt > 0 ? clamp((performance.now() - foldStartedAt) / 900) : 1;
-    const eased = smoothstep(0, 1, t);
-    const weight = isFolding
-      ? stationIndex === foldFromIndex ? 1 - eased : stationIndex === projectIndex ? eased : 0
-      : stationIndex === projectIndex ? 1 : 0;
-    mesh.current.visible = weight > 0.001;
-    material.current.uniforms.uTime.value = clock.getElapsedTime();
-    material.current.uniforms.uOpacity.value = weight * exitOpacityRef.current;
+  useFrame(({ clock, pointer, camera, raycaster }) => {
+    const time = clock.getElapsedTime();
+    uniforms.uTime.value = time;
+    uniforms.uVaultOpacity.value = exitOpacityRef.current;
+    uniforms.uCameraPos.value.copy(camera.position);
+    const shockStart = shockwaveStartedAtRef.current;
+    uniforms.uShockwaveTime.value = shockStart < 0 ? -10 : shockStart;
+    raycaster.setFromCamera(pointer, camera);
+    if (!raycaster.ray.intersectPlane(seaPlane, hitPoint)) { hasLastHit.current = false; return; }
+    hitOffset.subVectors(hitPoint, SEA_LOCAL_ORIGIN);
+    const localX = hitOffset.dot(ACT_FOUR_STAGE_BASIS.right);
+    const localDepth = hitOffset.dot(ACT_FOUR_STAGE_BASIS.forward);
+    if (!Number.isFinite(localX) || !Number.isFinite(localDepth)) { hasLastHit.current = false; return; }
+    const dx = localX - lastHit.current.x;
+    const dy = localDepth - lastHit.current.y;
+    if (!hasLastHit.current) {
+      lastHit.current.set(localX, localDepth);
+      hasLastHit.current = true;
+      return;
+    }
+    const movedEnough = dx * dx + dy * dy > 1.44;
+    if (movedEnough && time - lastSpawnAt.current > 0.09) {
+      uniforms.uPointerRipples.value[rippleSlot.current].set(localX, localDepth, time, 0.72);
+      rippleSlot.current = (rippleSlot.current + 1) % SEA_RIPPLE_COUNT;
+      lastHit.current.set(localX, localDepth);
+      lastSpawnAt.current = time;
+      hasLastHit.current = true;
+    }
   });
   return (
-    <instancedMesh ref={mesh} args={[layout.geometry, undefined, layout.matrices.length]} frustumCulled={false} renderOrder={6}>
-      <shaderMaterial
-        ref={material}
-        uniforms={{ uTime: { value: 0 }, uOpacity: { value: 0 } }}
-        transparent
-        depthTest
-        depthWrite={false}
-        side={THREE.DoubleSide}
-        blending={THREE.AdditiveBlending}
-        toneMapped={false}
-        vertexShader={"varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);}"}
-    fragmentShader={"uniform float uTime;uniform float uOpacity;varying vec2 vUv;void main(){vec2 p=(vUv-0.5)*2.0;float r=length(p);float glow=exp(-r*r*6.5);float core=exp(-r*r*30.0);float pulse=0.94+0.06*sin(uTime*0.8+vUv.x*2.0);vec3 warm=mix(vec3(1.0,0.62,0.22),vec3(1.0,0.92,0.72),core);float alpha=0.13*glow*uOpacity*pulse;gl_FragColor=vec4(warm,alpha);}"}
-      />
-    </instancedMesh>
-  );
-}
-
-function activeStationWeight(stationIndex: number, projectIndex: number, foldFromIndex: number, foldStartedAt: number, isFolding: boolean, exitOpacity: number) {
-  const t = isFolding && foldStartedAt > 0 ? clamp((performance.now() - foldStartedAt) / 900) : 1;
-  const eased = smoothstep(0, 1, t);
-  const station = isFolding ? stationIndex === foldFromIndex ? 1 - eased : stationIndex === projectIndex ? eased : 0 : stationIndex === projectIndex ? 1 : 0;
-  return station * exitOpacity;
-}
-
-function CathedralDetails({ stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding, exitOpacityRef, textures }: {
-  stationIndex: number; projectIndex: number; foldFromIndex: number; foldStartedAt: number; isFolding: boolean;
-  exitOpacityRef: React.RefObject<number>; textures: CathedralTextures;
-}) {
-  const { pose, up, forward, gridX, gridZ } = useMemo(() => stationBasis(stationIndex), [stationIndex]);
-  const ringMesh = useRef<THREE.InstancedMesh>(null);
-  const ringMaterial = useRef<THREE.MeshBasicMaterial>(null);
-  const mirror = useRef<THREE.Mesh>(null);
-  const mirrorMaterial = useRef<THREE.ShaderMaterial>(null);
-  const beamBody = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
-  const beamEdge = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
-  const frameFaces = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
-  const frameEdges = useRef<Array<THREE.LineBasicMaterial | null>>([]);
-  const wingFaces = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
-  const wingText = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
-  const wingReflections = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
-  const wingEdges = useRef<Array<THREE.LineBasicMaterial | null>>([]);
-  const nebulaSprites = useRef<Array<THREE.Sprite | null>>([]);
-  const flareSprites = useRef<Array<THREE.Sprite | null>>([]);
-  const time = useRef(0);
-  const ringLayout = useMemo(() => {
-    const dummy = new THREE.Object3D();
-    const results: Array<{ matrix: THREE.Matrix4; color: THREE.Color }> = [];
-    const quaternion = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(gridX, gridZ, up));
-    const center = pose.camera.clone().addScaledVector(forward, 16);
-    const sets = [[8.8, [5.5, 8.2, 11.4]], [9.6, [5.5, 8.2, 11.4]], [-5.45, [4.8, 7.6, 10.8]]] as const;
-    sets.forEach(([height, radii], setIndex) => radii.forEach((radius, ringIndex) => {
-      dummy.position.copy(center).addScaledVector(up, height); dummy.quaternion.copy(quaternion); dummy.scale.set(radius, radius, 1); dummy.updateMatrix();
-      results.push({ matrix: dummy.matrix.clone(), color: new THREE.Color(setIndex === 2 ? VAULT_PALETTE.amber : ringIndex === 1 ? VAULT_PALETTE.champagne : VAULT_PALETTE.gold) });
-    }));
-    return results;
-  }, [pose, up, forward, gridX, gridZ]);
-  const mirrorMatrix = useMemo(() => {
-    const position = pose.camera.clone().addScaledVector(forward, 25).addScaledVector(up, -5.5);
-    const quaternion = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(gridX, gridZ, up));
-    return new THREE.Matrix4().compose(position, quaternion, new THREE.Vector3(64, 64, 1));
-  }, [pose, up, forward, gridX, gridZ]);
-  const beamLayout = useMemo(() => {
-    const config = [
-      ["x", 0, 5.4, 24, 62, 2.2, VAULT_PALETTE.quartz, VAULT_PALETTE.silver], ["x", 2.5, 4.7, 20, 58, 1.6, VAULT_PALETTE.quartz, VAULT_PALETTE.silver],
-      ["x", 5.2, 2.2, 28, 58, 1.7, VAULT_PALETTE.wine, VAULT_PALETTE.ruby], ["x", 5, -2.4, 24, 62, 2, VAULT_PALETTE.wine, VAULT_PALETTE.ruby],
-      ["x", -3, 4.1, 30, 56, 1.6, VAULT_PALETTE.bronze, VAULT_PALETTE.gold], ["x", -4.2, -4.6, 26, 64, 2, VAULT_PALETTE.bronze, VAULT_PALETTE.gold],
-      ["x", 0, -5, 22, 64, 2.2, VAULT_PALETTE.bronze, VAULT_PALETTE.gold], ["x", 3, -4.4, 32, 56, 1.5, VAULT_PALETTE.wine, VAULT_PALETTE.ruby],
-      ["z", -7, 5, 20, 52, 2, VAULT_PALETTE.quartz, VAULT_PALETTE.silver], ["z", 7.5, 5.2, 24, 58, 2.4, VAULT_PALETTE.quartz, VAULT_PALETTE.gold],
-      ["z", -8, 1.2, 26, 56, 1.4, VAULT_PALETTE.wine, VAULT_PALETTE.ruby], ["z", 8, .2, 22, 54, 1.6, VAULT_PALETTE.wine, VAULT_PALETTE.ruby],
-      ["z", -7.2, -4.6, 20, 60, 1.8, VAULT_PALETTE.bronze, VAULT_PALETTE.gold], ["z", 7.2, -4.8, 25, 62, 2.2, VAULT_PALETTE.bronze, VAULT_PALETTE.gold],
-      ["x", -7, -5.2, 34, 52, 1.2, VAULT_PALETTE.bronze, VAULT_PALETTE.gold], ["x", 7, 5.9, 34, 54, 1.4, VAULT_PALETTE.quartz, VAULT_PALETTE.silver],
-    ] as const;
-    return config.map(([axis, x, y, depth, length, thickness, body, edge]) => {
-      const along = axis === "x" ? gridX : gridZ;
-      const center = pose.camera.clone().addScaledVector(gridX, x).addScaledVector(up, y).addScaledVector(forward, depth);
-      return {
-        matrix: createPlaneMatrix(center, up, along, thickness, length),
-        body,
-        edge,
-        bodyOpacity: body === VAULT_PALETTE.quartz ? .26 : body === VAULT_PALETTE.wine ? .24 : .2,
-        edgeOpacity: edge === VAULT_PALETTE.silver ? .42 : edge === VAULT_PALETTE.ruby ? .48 : .38,
-      };
-    });
-  }, [pose, up, forward, gridX, gridZ]);
-  const cubeGeometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
-  const cubeEdgeGeometry = useMemo(() => new THREE.EdgesGeometry(cubeGeometry), [cubeGeometry]);
-  const cubeLayout = useMemo(() => {
-    const quaternion = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(gridX, up, gridZ.clone().negate()));
-    return [
-      [-11.5, 7.5, 7.5, 5.5, 7.5, 5.5, false], [-9.4, -3.1, 12.5, 4, 6, 4, true],
-      [10.2, 5, 10, 5.5, 7.5, 5.5, false], [12, -2, 15.5, 4, 6, 4, true],
-    ].map(([x, y, depth, width, height, length, crimson]) => ({
-      position: pose.camera.clone().addScaledVector(gridX, x as number).addScaledVector(up, y as number).addScaledVector(forward, depth as number),
-      size: new THREE.Vector3(width as number, height as number, length as number), quaternion, crimson: crimson as boolean,
-    }));
-  }, [pose, up, forward, gridX, gridZ]);
-  const wingMatrices = useMemo(() => [-1, 1].map((side) => {
-    const center = pose.camera.clone().addScaledVector(gridX, side * 7.4).addScaledVector(up, -.05).addScaledVector(forward, 13.8);
-    return createPlaneMatrix(center, gridX.clone().applyAxisAngle(up, side * -.56), up, 3.55, 2.35);
-  }), [pose, up, forward, gridX]);
-  const nebulaLayout = useMemo(() => [[10, 7.5, 38, 18, 13, .18], [13, 4.3, 44, 15, 12, .16], [8, -7, 36, 17, 12, .16], [-10, -7, 40, 19, 14, .2], [-13, -3.5, 48, 16, 12, .14]].map(([x, y, depth, w, h, alpha]) => ({
-    position: pose.camera.clone().addScaledVector(gridX, x!).addScaledVector(up, y!).addScaledVector(forward, depth!), width: w!, height: h!, alpha: alpha!,
-  })), [pose, gridX, up, forward]);
-  useEffect(() => () => { cubeGeometry.dispose(); cubeEdgeGeometry.dispose(); }, [cubeGeometry, cubeEdgeGeometry]);
-  const wingPlaneGeometry = useMemo(() => new THREE.PlaneGeometry(1, 1), []);
-  const wingEdgeGeometry = useMemo(() => new THREE.EdgesGeometry(wingPlaneGeometry), [wingPlaneGeometry]);
-  useEffect(() => () => { wingPlaneGeometry.dispose(); wingEdgeGeometry.dispose(); }, [wingPlaneGeometry, wingEdgeGeometry]);
-  useEffect(() => {
-    if (!ringMesh.current) return;
-    ringLayout.forEach((ring, i) => { ringMesh.current?.setMatrixAt(i, ring.matrix); ringMesh.current?.setColorAt(i, ring.color); });
-    ringMesh.current.instanceMatrix.needsUpdate = true;
-    if (ringMesh.current.instanceColor) ringMesh.current.instanceColor.needsUpdate = true;
-  }, [ringLayout]);
-  useFrame(({ clock }) => {
-    const weight = activeStationWeight(stationIndex, projectIndex, foldFromIndex, foldStartedAt, isFolding, exitOpacityRef.current);
-    time.current = clock.getElapsedTime();
-    if (ringMesh.current && ringMaterial.current) { ringMesh.current.visible = weight > .001; ringMaterial.current.opacity = .42 * weight; }
-    if (mirror.current && mirrorMaterial.current) { mirror.current.visible = weight > .001; mirrorMaterial.current.uniforms.uTime.value = time.current; mirrorMaterial.current.uniforms.uOpacity.value = weight; }
-    beamBody.current.forEach((material, i) => { if (material) material.opacity = beamLayout[i].bodyOpacity * weight; });
-    beamEdge.current.forEach((material, i) => { if (material) material.opacity = beamLayout[i].edgeOpacity * weight; });
-    frameFaces.current.forEach((material) => { if (material) material.opacity = .07 * weight; });
-    frameEdges.current.forEach((material) => { if (material) material.opacity = .62 * weight; });
-    wingFaces.current.forEach((material) => { if (material) material.opacity = .62 * weight; });
-    wingText.current.forEach((material) => { if (material) material.opacity = weight; });
-    wingReflections.current.forEach((material) => { if (material) material.opacity = .14 * weight; });
-    wingEdges.current.forEach((material) => { if (material) material.opacity = .48 * weight; });
-    nebulaSprites.current.forEach((sprite, i) => { if (sprite) { sprite.visible = weight > .001; (sprite.material as THREE.SpriteMaterial).opacity = nebulaLayout[i].alpha * weight; } });
-    flareSprites.current.forEach((sprite) => { if (sprite) { sprite.visible = weight > .001; (sprite.material as THREE.SpriteMaterial).opacity = .55 * weight; } });
-  });
-  return <group>
-    <mesh ref={mirror} matrix={mirrorMatrix} matrixAutoUpdate={false} frustumCulled={false} renderOrder={1}><planeGeometry args={[1, 1]} />
-      <shaderMaterial ref={mirrorMaterial} uniforms={{ uTime: { value: 0 }, uOpacity: { value: 0 } }} transparent depthTest depthWrite={false} side={THREE.DoubleSide} blending={THREE.NormalBlending} toneMapped={false}
-        vertexShader={"varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}"}
-        fragmentShader={"uniform float uTime;uniform float uOpacity;varying vec2 vUv;void main(){vec2 p=(vUv-.5)*2.0;float edge=1.0-smoothstep(.34,1.0,length(p));float gold=exp(-pow((p.x+.04)*18.0,2.0));float ruby=exp(-pow((p.x-.09)*30.0,2.0));float rings=.5+.5*cos(length(p)*44.0-uTime*.16);float tracks=.5+.5*cos(p.y*64.0);vec3 color=vec3(.0196,.0118,.0235)+vec3(1.0,.745,.27)*gold*.16+vec3(.79,.059,.196)*ruby*.11+vec3(.88,.525,.102)*rings*tracks*.025;gl_FragColor=vec4(color,edge*(.88+gold*.1)*uOpacity);}"}
-      />
+    <mesh position={SEA_CENTER} quaternion={SEA_ORIENTATION} scale={[1, SEA_DEPTH_SPAN / SEA_WIDTH, 1]} frustumCulled={false} renderOrder={2}>
+      <planeGeometry args={[SEA_WIDTH, SEA_WIDTH, 1, 1]} />
+      <shaderMaterial ref={materialRef} uniforms={uniforms} transparent depthTest depthWrite={false} blending={THREE.NormalBlending} toneMapped={false} vertexShader={SEA_VERTEX_SHADER} fragmentShader={SEA_FRAGMENT_SHADER} />
     </mesh>
-    <instancedMesh ref={ringMesh} args={[undefined, undefined, ringLayout.length]} frustumCulled={false} renderOrder={3}>
-      <torusGeometry args={[1, .1, 8, 128]} /><meshBasicMaterial ref={ringMaterial} vertexColors transparent opacity={0} blending={THREE.AdditiveBlending} depthTest depthWrite={false} toneMapped={false} />
-    </instancedMesh>
-    {beamLayout.map((beam, i) => <group key={"orthogonal-beam-" + i} matrix={beam.matrix} matrixAutoUpdate={false}>
-      <mesh frustumCulled={false} renderOrder={4}><planeGeometry args={[1, 1]} /><meshBasicMaterial ref={(m) => { beamBody.current[i] = m; }} map={textures.glass} color={beam.body} transparent opacity={0} depthTest depthWrite={false} side={THREE.DoubleSide} /></mesh>
-      <mesh frustumCulled={false} renderOrder={5}><planeGeometry args={[1, 1]} /><meshBasicMaterial ref={(m) => { beamEdge.current[i] = m; }} map={textures.glass} color={beam.edge} transparent opacity={0} blending={THREE.AdditiveBlending} depthTest depthWrite={false} side={THREE.DoubleSide} toneMapped={false} /></mesh>
-    </group>)}
-    {cubeLayout.map((cube, i) => <group key={"cathedral-cube-" + i} position={cube.position} quaternion={cube.quaternion} scale={cube.size}>
-      <mesh geometry={cubeGeometry} frustumCulled={false} renderOrder={4}><meshBasicMaterial ref={(m) => { frameFaces.current[i] = m; }} color={cube.crimson ? "#2B060F" : "#2A160B"} transparent opacity={0} side={THREE.DoubleSide} depthTest depthWrite={false} /></mesh>
-      <lineSegments geometry={cubeEdgeGeometry} frustumCulled={false} renderOrder={6}><lineBasicMaterial ref={(m) => { frameEdges.current[i] = m; }} color={cube.crimson ? VAULT_PALETTE.ruby : VAULT_PALETTE.gold} transparent opacity={0} depthTest depthWrite={false} toneMapped={false} /></lineSegments>
-    </group>)}
-    {wingMatrices.map((matrix, i) => <group key={"monolith-wing-" + i} matrix={matrix} matrixAutoUpdate={false}>
-      <mesh geometry={wingPlaneGeometry} frustumCulled={false} renderOrder={6}><meshBasicMaterial ref={(m) => { wingFaces.current[i] = m; }} color={VAULT_PALETTE.card} transparent opacity={0} side={THREE.DoubleSide} depthTest depthWrite={false} /></mesh>
-      <mesh geometry={wingPlaneGeometry} frustumCulled={false} renderOrder={7}><meshBasicMaterial ref={(m) => { wingText.current[i] = m; }} map={textures.wings[stationIndex][i]} transparent opacity={0} side={THREE.DoubleSide} depthTest depthWrite={false} /></mesh>
-      <lineSegments geometry={wingEdgeGeometry} frustumCulled={false} renderOrder={8}><lineBasicMaterial ref={(m) => { wingEdges.current[i] = m; }} color={i ? VAULT_PALETTE.ruby : VAULT_PALETTE.amber} transparent opacity={0} depthTest depthWrite={false} /></lineSegments>
-      <mesh geometry={wingPlaneGeometry} position={[0, -4.1, 0]} scale={[1, -1, 1]} frustumCulled={false} renderOrder={1}><meshBasicMaterial ref={(m) => { wingReflections.current[i] = m; }} map={textures.wings[stationIndex][i]} transparent opacity={0} side={THREE.DoubleSide} depthTest depthWrite={false} /></mesh>
-    </group>)}
-    {nebulaLayout.map((wisp, i) => <sprite key={"nebula-wisp-" + i} ref={(sprite) => { nebulaSprites.current[i] = sprite; }} position={wisp.position} scale={[wisp.width, wisp.height, 1]} frustumCulled={false} renderOrder={0}>
-      <spriteMaterial map={textures.nebula} color={VAULT_PALETTE.bronze} transparent opacity={0} depthTest depthWrite={false} />
-    </sprite>)}
-    {[[-.4, 5, 15.5, 2.2], [.2, -5, 16, 2.4], [-7.2, 0, 16.8, 1.65], [7, .4, 17.4, 1.7]].map(([x, y, depth, size], i) => <sprite key={"anamorphic-flare-" + i} ref={(sprite) => { flareSprites.current[i] = sprite; }} position={pose.camera.clone().addScaledVector(gridX, x!).addScaledVector(up, y!).addScaledVector(forward, depth!)} scale={[size!, size!, 1]} frustumCulled={false} renderOrder={8}>
-      <spriteMaterial map={textures.glint} color={VAULT_PALETTE.champagne} transparent opacity={0} blending={THREE.AdditiveBlending} depthTest depthWrite={false} />
-    </sprite>)}
-  </group>;
+  );
 }
 
-function TesseractCathedral({
-  projectIndex,
-  foldFromIndex,
-  foldStartedAt,
-  isFolding,
-  exitOpacityRef,
-}: {
-  projectIndex: number;
-  foldFromIndex: number;
-  foldStartedAt: number;
-  isFolding: boolean;
-  exitOpacityRef: React.RefObject<number>;
-}) {
-  const renderer = useThree((state) => state.gl);
-  const textures = useMemo(() => createCathedralTextures(renderer), [renderer]);
-  useEffect(() => () => {
-    textures.waterfall.dispose(); textures.glass.dispose(); textures.nebula.dispose(); textures.glint.dispose();
-    textures.wings.forEach(([previous, next]) => { previous.dispose(); next.dispose(); });
-  }, [textures]);
+function HorizonEclipseCorona({ exitOpacityRef }: { exitOpacityRef: React.RefObject<number> }) {
+  const materialRef = useRef<THREE.ShaderMaterial>(null);
+  const uniforms = useMemo(() => ({ uTime: { value: 0 }, uVaultOpacity: { value: 1 } }), []);
+  useFrame(({ clock }) => {
+    uniforms.uTime.value = clock.getElapsedTime();
+    uniforms.uVaultOpacity.value = exitOpacityRef.current;
+  });
   return (
-    <group>
-      {ACT_FOUR_FOLD_POSES.map((_, index) => (
-        <StationLightStrata
-          key={"station-light-strata-" + index}
-          stationIndex={index}
-          projectIndex={projectIndex}
-          foldFromIndex={foldFromIndex}
-          foldStartedAt={foldStartedAt}
-          isFolding={isFolding}
-          exitOpacityRef={exitOpacityRef}
-          textures={textures}
-        />
-      ))}
-      {ACT_FOUR_FOLD_POSES.map((_, index) => <CathedralDetails key={"cathedral-details-" + index} stationIndex={index} projectIndex={projectIndex} foldFromIndex={foldFromIndex} foldStartedAt={foldStartedAt} isFolding={isFolding} exitOpacityRef={exitOpacityRef} textures={textures} />)}
-      {ACT_FOUR_FOLD_POSES.map((_, index) => (
-        <CathedralStardust
-          key={"cathedral-stardust-" + index}
-          stationIndex={index}
-          projectIndex={projectIndex}
-          foldFromIndex={foldFromIndex}
-          foldStartedAt={foldStartedAt}
-          isFolding={isFolding}
-          exitOpacityRef={exitOpacityRef}
-        />
-      ))}
-      {ACT_FOUR_FOLD_POSES.map((_, index) => (
-        <StationIntersectionFlares
-          key={"station-intersection-flares-" + index}
-          stationIndex={index}
-          projectIndex={projectIndex}
-          foldFromIndex={foldFromIndex}
-          foldStartedAt={foldStartedAt}
-          isFolding={isFolding}
-          exitOpacityRef={exitOpacityRef}
-        />
-      ))}
+    <mesh position={CORONA_CENTER} quaternion={CORONA_ORIENTATION} frustumCulled={false} renderOrder={2}>
+      <planeGeometry args={[96, 56, 1, 1]} />
+      <shaderMaterial ref={materialRef} uniforms={uniforms} transparent depthTest depthWrite={false} blending={THREE.NormalBlending} toneMapped={false} vertexShader={CORONA_VERTEX_SHADER} fragmentShader={CORONA_FRAGMENT_SHADER} />
+    </mesh>
+  );
+}
+
+function ObsidianSingularityInterior({ exitOpacityRef, shockwaveStartedAtRef, projectIndex }: {
+  exitOpacityRef: React.RefObject<number>;
+  shockwaveStartedAtRef: React.RefObject<number>;
+  projectIndex: number;
+}) {
+  return (
+    <group frustumCulled={false}>
+      <ObsidianMirrorSea exitOpacityRef={exitOpacityRef} shockwaveStartedAtRef={shockwaveStartedAtRef} />
+      <HorizonEclipseCorona exitOpacityRef={exitOpacityRef} />
+      <ActFourSculptures projectIndex={projectIndex} vaultOpacityRef={exitOpacityRef} />
     </group>
   );
 }
@@ -937,91 +815,93 @@ export default function ActFourWorld({ phase, projectIndex, warpCharge }: { phas
   const tunnelLayer = useRef<THREE.Group>(null);
   const vaultLayer = useRef<THREE.Group>(null);
   const vaultOpacityRef = useRef(1);
+  const exitProgressRef = useRef(0);
+  const vaultMaterials = useRef<THREE.Material[]>([]);
+  const vaultLights = useRef<(THREE.PointLight | THREE.AmbientLight)[]>([]);
   const previousProjectIndex = useRef(projectIndex);
-  const foldTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [isFolding, setIsFolding] = useState(false);
-  const [foldFromIndex, setFoldFromIndex] = useState(projectIndex);
-  const [foldStartedAt, setFoldStartedAt] = useState(0);
+  const shockwaveStartedAtRef = useRef(-1);
+  const seaClockTimeRef = useRef(0);
   useEffect(() => {
-    if (phase !== "act4_vault") {
-      if (foldTimer.current) clearTimeout(foldTimer.current);
-      foldTimer.current = null;
-      previousProjectIndex.current = projectIndex;
-      setFoldFromIndex(projectIndex);
-      setFoldStartedAt(0);
-      setIsFolding(false);
-      return;
-    }
     if (previousProjectIndex.current === projectIndex) return;
-    setFoldFromIndex(previousProjectIndex.current);
-    setFoldStartedAt(performance.now());
     previousProjectIndex.current = projectIndex;
-    if (foldTimer.current) clearTimeout(foldTimer.current);
-    setIsFolding(true);
-    foldTimer.current = setTimeout(() => { setIsFolding(false); foldTimer.current = null; }, 900);
-  }, [phase, projectIndex]);
-  useEffect(() => () => { if (foldTimer.current) clearTimeout(foldTimer.current); }, []);
+    shockwaveStartedAtRef.current = seaClockTimeRef.current;
+  }, [projectIndex]);
   useEffect(() => { phaseStartedAt.current = performance.now(); previousPhase.current = phase; }, [phase]);
-  useFrame((_, delta) => {
+  useEffect(() => {
+    const vault = vaultLayer.current;
+    if (!vault) return;
+    const materials: THREE.Material[] = [];
+    const lights: (THREE.PointLight | THREE.AmbientLight)[] = [];
+    vault.traverse((object) => {
+      if (object instanceof THREE.Mesh || object instanceof THREE.Line || object instanceof THREE.Points) {
+        const objectMaterials = Array.isArray(object.material) ? object.material : [object.material];
+        for (let index = 0; index < objectMaterials.length; index += 1) materials.push(objectMaterials[index]);
+      }
+      if (object instanceof THREE.PointLight || object instanceof THREE.AmbientLight) lights.push(object);
+    });
+    vaultMaterials.current = materials;
+    vaultLights.current = lights;
+    return () => { vaultMaterials.current = []; vaultLights.current = []; };
+  }, []);
+  useFrame(({ clock }) => {
+    seaClockTimeRef.current = clock.getElapsedTime();
     if (previousPhase.current !== phase) { previousPhase.current = phase; phaseStartedAt.current = performance.now(); }
     const age = (performance.now() - phaseStartedAt.current) / 1000;
     const progress = age / WARP_IN_DURATION_SECONDS;
+    exitProgressRef.current = phase === "act4_warp_out" ? clamp(age / WARP_OUT_DURATION_SECONDS) : 0;
     if (exteriorLayer.current) exteriorLayer.current.visible = phase === "act4_exterior" || (phase === "act4_warp_in" && progress < 0.27);
     if (tunnelLayer.current) tunnelLayer.current.visible = phase === "act4_warp_in" && progress >= 0.22 && progress < 0.695;
     if (vaultLayer.current) {
       const vault = vaultLayer.current;
       const isWarpingOut = phase === "act4_warp_out";
       const exitProgress = isWarpingOut ? clamp(age / WARP_OUT_DURATION_SECONDS) : 0;
-      const vaultOpacity = isWarpingOut ? 1 - smoothstep(0, WARP_OUT_VAULT_FADE_SECONDS, exitProgress) : 1;
+      const vaultOpacity = isWarpingOut ? 1 - smoothstep(WARP_OUT_VAULT_FADE_START, WARP_OUT_VAULT_FADE_END, exitProgress) : 1;
       vaultOpacityRef.current = vaultOpacity;
       vault.visible = (phase === "act4_warp_in" && age >= WARP_VAULT_CUTOVER_SECONDS)
         || phase === "act4_vault"
-        || (isWarpingOut && exitProgress < WARP_OUT_VAULT_FADE_SECONDS);
-      vault.traverse((object) => {
-        const materials = object instanceof THREE.Mesh || object instanceof THREE.Line
-          ? (Array.isArray(object.material) ? object.material : [object.material])
-          : [];
-        materials.forEach((material) => {
-          if (material instanceof THREE.ShaderMaterial && material.uniforms.uExitOpacity) {
-            material.uniforms.uExitOpacity.value = vaultOpacity;
-            return;
-          }
-          const saved = material.userData.actFourExitFade as { opacity: number; transparent: boolean; depthWrite: boolean } | undefined;
-          if (isWarpingOut && vaultOpacity < 1) {
-            if (!saved) {
-              material.userData.actFourExitFade = { opacity: material.opacity, transparent: material.transparent, depthWrite: material.depthWrite };
-              material.transparent = true;
-              material.depthWrite = false;
-              material.needsUpdate = true;
-            }
-            material.opacity = (saved?.opacity ?? material.opacity) * vaultOpacity;
-          } else if (saved) {
-            material.opacity = saved.opacity;
-            material.transparent = saved.transparent;
-            material.depthWrite = saved.depthWrite;
-            delete material.userData.actFourExitFade;
+        || (isWarpingOut && vaultOpacity > 0.005);
+      for (let index = 0; index < vaultMaterials.current.length; index += 1) {
+        const material = vaultMaterials.current[index];
+        if (material instanceof THREE.ShaderMaterial && (material.uniforms.uVaultOpacity || material.uniforms.uExitOpacity)) {
+          if (material.uniforms.uVaultOpacity) material.uniforms.uVaultOpacity.value = vaultOpacity;
+          if (material.uniforms.uExitOpacity) material.uniforms.uExitOpacity.value = vaultOpacity;
+          continue;
+        }
+        const saved = material.userData.actFourExitFade as { opacity: number; transparent: boolean; depthWrite: boolean } | undefined;
+        if (isWarpingOut && vaultOpacity < 1) {
+          if (!saved) {
+            material.userData.actFourExitFade = { opacity: material.opacity, transparent: material.transparent, depthWrite: material.depthWrite };
+            material.transparent = true;
+            material.depthWrite = false;
             material.needsUpdate = true;
           }
-        });
-        if (object instanceof THREE.PointLight || object instanceof THREE.AmbientLight) {
-          const savedIntensity = object.userData.actFourExitFadeIntensity as number | undefined;
-          if (isWarpingOut && vaultOpacity < 1) {
-            if (savedIntensity === undefined) object.userData.actFourExitFadeIntensity = object.intensity;
-            object.intensity = (savedIntensity ?? object.intensity) * vaultOpacity;
-          } else if (savedIntensity !== undefined) {
-            object.intensity = savedIntensity;
-            delete object.userData.actFourExitFadeIntensity;
-          }
+          material.opacity = (saved?.opacity ?? material.opacity) * vaultOpacity;
+        } else if (saved) {
+          material.opacity = saved.opacity;
+          material.transparent = saved.transparent;
+          material.depthWrite = saved.depthWrite;
+          delete material.userData.actFourExitFade;
+          material.needsUpdate = true;
         }
-      });
+      }
+      for (let index = 0; index < vaultLights.current.length; index += 1) {
+        const light = vaultLights.current[index];
+        const savedIntensity = light.userData.actFourExitFadeIntensity as number | undefined;
+        if (isWarpingOut && vaultOpacity < 1) {
+          if (savedIntensity === undefined) light.userData.actFourExitFadeIntensity = light.intensity;
+          light.intensity = (savedIntensity ?? light.intensity) * vaultOpacity;
+        } else if (savedIntensity !== undefined) {
+          light.intensity = savedIntensity;
+          delete light.userData.actFourExitFadeIntensity;
+        }
+      }
     }
-    void delta; void projectIndex;
   });
   return <group>
     <group ref={exteriorLayer} visible={phase === "act4_exterior"}><ActFourExterior phase={phase} warpCharge={warpCharge} /></group>
     <group ref={tunnelLayer}><WormholeTunnel phase={phase} /><WormholeLandmarks phase={phase} /></group>
     <WarpStreamParticles phase={phase} warpCharge={warpCharge} /><WarpNeedles phase={phase} />
-    <group ref={vaultLayer} visible={phase === "act4_vault" || phase === "act4_warp_out"}><TesseractCathedral projectIndex={projectIndex} foldFromIndex={foldFromIndex} foldStartedAt={foldStartedAt} isFolding={isFolding} exitOpacityRef={vaultOpacityRef} /></group>
+    <group ref={vaultLayer} visible={phase === "act4_vault" || phase === "act4_warp_out"} frustumCulled={false}><ObsidianSingularityInterior exitOpacityRef={vaultOpacityRef} shockwaveStartedAtRef={shockwaveStartedAtRef} projectIndex={projectIndex} /></group>
     <BreachFlash phase={phase} />
   </group>;
 }

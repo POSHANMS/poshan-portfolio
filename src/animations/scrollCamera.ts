@@ -9,25 +9,44 @@ import { getActSixCameraPose } from "./actSixChoreography";
 import {
   ACT_FIVE_ENTRY_CAMERA,
   ACT_FIVE_ENTRY_TARGET,
+  ACT_FIVE_CHECKPOINT_STOPS,
   ACT_FIVE_LOCAL_KEY_T,
   ACT_FIVE_TIMING,
   createActFiveCameraCurves,
 } from "./actFiveChoreography";
-import { ACT_FOUR_CORE_POSITION, ACT_FOUR_EXIT_CAMERA_PATH, ACT_FOUR_EXIT_TARGET_PATH, ACT_FOUR_PROJECT_STATIONS, createActFourExitPaths, getActFourProjectPose } from "./actFourChoreography";
+import { ACT_FOUR_CORE_POSITION, ACT_FOUR_PROJECT_STATIONS, getActFourProjectPose } from "./actFourChoreography";
 
 const WORMHOLE_ARRIVAL_POSE = getActFourProjectPose(0);
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const stageForward = WORMHOLE_ARRIVAL_POSE.target.clone().sub(WORMHOLE_ARRIVAL_POSE.camera);
+stageForward.y = 0;
+stageForward.normalize();
+const stageUp = WORLD_UP.clone().addScaledVector(stageForward, -WORLD_UP.dot(stageForward)).normalize();
+const stageRight = stageForward.clone().cross(stageUp).normalize();
+const TUNNEL_LOOK_OFFSET = new THREE.Vector3(0, 0, -24);
+/** Station 0's landed coordinate frame anchors the entire Act IV sea and eclipse. */
+export const ACT_FOUR_STAGE_BASIS = {
+  origin: WORMHOLE_ARRIVAL_POSE.camera.clone(),
+  target: WORMHOLE_ARRIVAL_POSE.target.clone(),
+  right: stageRight,
+  up: stageUp,
+  forward: stageForward,
+};
 const ACT_FOUR_CAMERA_OFFSETS = [
-  new THREE.Vector3(-1.65, 0.1, 8.4),
-  new THREE.Vector3(8.4, 0.1, 1.65),
-  new THREE.Vector3(1.65, 0.1, -8.4),
-  new THREE.Vector3(-8.4, 0.1, -1.65),
-  new THREE.Vector3(-1.65, 0.1, 8.4),
+  { right: 0.0, up: 0.0, depth: 0.0 },
+  { right: 0.85, up: 0.10, depth: -0.38 },
+  { right: 1.65, up: 0.20, depth: -0.75 },
+  { right: 1.05, up: 0.14, depth: -0.50 },
+  { right: 0.40, up: 0.06, depth: -0.22 },
 ];
 /** One canonical set of camera/target poses drives both the fold and each physical slab. */
-export const ACT_FOUR_FOLD_POSES = ACT_FOUR_PROJECT_STATIONS.map((station, index) => ({
-  // Station 01 is the exact same pose used by the wormhole arrival endpoint.
-  camera: index === 0 ? WORMHOLE_ARRIVAL_POSE.camera.clone() : station.clone().add(ACT_FOUR_CAMERA_OFFSETS[index] ?? ACT_FOUR_CAMERA_OFFSETS[0]),
-  target: index === 0 ? WORMHOLE_ARRIVAL_POSE.target.clone() : station.clone().add(new THREE.Vector3(0, 0.1, 0)),
+export const ACT_FOUR_FOLD_POSES = ACT_FOUR_CAMERA_OFFSETS.slice(0, ACT_FOUR_PROJECT_STATIONS.length).map((offset) => ({
+  // Station 01 is exactly the wormhole endpoint. All stations share its fixed look target.
+  camera: ACT_FOUR_STAGE_BASIS.origin.clone()
+    .addScaledVector(ACT_FOUR_STAGE_BASIS.right, offset.right)
+    .addScaledVector(ACT_FOUR_STAGE_BASIS.up, offset.up)
+    .addScaledVector(ACT_FOUR_STAGE_BASIS.forward, offset.depth),
+  target: ACT_FOUR_STAGE_BASIS.target.clone(),
 }));
 export const ACT_FOUR_WARP_IN_DURATION_MS = 2200;
 export const ACT_FOUR_WARP_IN_DURATION_SECONDS = ACT_FOUR_WARP_IN_DURATION_MS / 1000;
@@ -50,12 +69,22 @@ export const WORMHOLE_PATH_LENGTH = WORMHOLE_CURVE.getLength();
 /** Scale the 8.5-unit design radius to this exact, joined spline length. */
 export const WORMHOLE_TUBE_RADIUS = 8.5 * WORMHOLE_PATH_LENGTH / 180;
 
-function cubicBezier(start: THREE.Vector3, controlOne: THREE.Vector3, controlTwo: THREE.Vector3, end: THREE.Vector3, t: number) {
+function cubicBezier(start: THREE.Vector3, controlOne: THREE.Vector3, controlTwo: THREE.Vector3, end: THREE.Vector3, t: number, target: THREE.Vector3) {
   const inverse = 1 - t;
-  return start.clone().multiplyScalar(inverse ** 3)
+  return target.copy(start).multiplyScalar(inverse ** 3)
     .addScaledVector(controlOne, 3 * inverse ** 2 * t)
     .addScaledVector(controlTwo, 3 * inverse * t ** 2)
     .addScaledVector(end, t ** 3);
+}
+
+function sampleRigNoise(time: number, frequency: number, phase: number) {
+  const sample = time * frequency + phase;
+  const cell = Math.floor(sample);
+  const local = sample - cell;
+  const eased = local * local * (3 - 2 * local);
+  const a = Math.sin(cell * 127.1 + phase * 311.7) * 43758.5453;
+  const b = Math.sin((cell + 1) * 127.1 + phase * 311.7) * 43758.5453;
+  return THREE.MathUtils.lerp(a - Math.floor(a) - 0.5, b - Math.floor(b) - 0.5, eased);
 }
 
 const sceneCoordinates = [
@@ -186,7 +215,7 @@ const actFiveCurves = createActFiveCameraCurves();
 const ACT_FIVE_POSITION_CURVE = actFiveCurves.position;
 const ACT_FIVE_TARGET_CURVE = actFiveCurves.target;
 
-function pointOnKeyedCurve(curve: THREE.CatmullRomCurve3, value: number) {
+function pointOnKeyedCurve(curve: THREE.CatmullRomCurve3, value: number, target: THREE.Vector3) {
   const t = THREE.MathUtils.clamp(value, 0, 1);
   let segment = ACT_FIVE_LOCAL_KEY_T.length - 2;
   for (let index = 0; index < ACT_FIVE_LOCAL_KEY_T.length - 1; index += 1) {
@@ -197,7 +226,7 @@ function pointOnKeyedCurve(curve: THREE.CatmullRomCurve3, value: number) {
   }
   const span = ACT_FIVE_LOCAL_KEY_T[segment + 1] - ACT_FIVE_LOCAL_KEY_T[segment];
   const local = span > 0 ? (t - ACT_FIVE_LOCAL_KEY_T[segment]) / span : 0;
-  return curve.getPoint((segment + local) / (ACT_FIVE_LOCAL_KEY_T.length - 1));
+  return curve.getPoint((segment + local) / (ACT_FIVE_LOCAL_KEY_T.length - 1), target);
 }
 
 export function CinematicCamera({
@@ -205,12 +234,14 @@ export function CinematicCamera({
   lensDistortion = 0,
   actFourPhase = "act3",
   actFourProjectIndex = 0,
+  actFourExitProgress = 0,
   warpCharge,
 }: {
   scrollProgress: number;
   lensDistortion?: number;
   actFourPhase?: ActFourPhase;
   actFourProjectIndex?: number;
+  actFourExitProgress?: number;
   warpCharge?: React.RefObject<number>;
 }) {
   const currentPos = useRef(new THREE.Vector3(0.5, 0.5, 8));
@@ -225,10 +256,30 @@ export function CinematicCamera({
   const cameraNoise = useRef(new THREE.Vector3());
   const phaseRef = useRef(actFourPhase);
   const phaseStartedAt = useRef(0);
-  const breachCurve = useRef<THREE.CatmullRomCurve3 | null>(null);
-  const arrivalTarget = useRef<THREE.Vector3 | null>(null);
-  const returnPositionCurve = useRef<THREE.CatmullRomCurve3 | null>(null);
-  const returnTargetCurve = useRef<THREE.CatmullRomCurve3 | null>(null);
+  const exitStartFov = useRef(42);
+  const breachStart = useRef(new THREE.Vector3());
+  const arrivalTarget = useRef(new THREE.Vector3());
+  const exitStartPosition = useRef(new THREE.Vector3());
+  const exitStartTarget = useRef(new THREE.Vector3());
+  const exitEndPosition = useRef(ACT_FIVE_CHECKPOINT_STOPS[0].camera.clone());
+  const exitEndTarget = useRef(ACT_FIVE_CHECKPOINT_STOPS[0].target.clone());
+  const exitMidPosition = useRef(new THREE.Vector3());
+  const exitPullbackPosition = useRef(new THREE.Vector3());
+  const exitControlOne = useRef(new THREE.Vector3());
+  const exitControlTwo = useRef(new THREE.Vector3());
+  const exitStartQuaternion = useRef(new THREE.Quaternion());
+  const exitEndQuaternion = useRef(new THREE.Quaternion());
+  const exitCorrectionQuaternion = useRef(new THREE.Quaternion());
+  const exitCorrectionBlendQuaternion = useRef(new THREE.Quaternion());
+  const exitInverseQuaternion = useRef(new THREE.Quaternion());
+  const exitYawQuaternion = useRef(new THREE.Quaternion());
+  const exitBankQuaternion = useRef(new THREE.Quaternion());
+  const exitQuaternion = useRef(new THREE.Quaternion());
+  const exitBankAxis = useRef(new THREE.Vector3(0, 0, 1));
+  const exitLookObject = useRef(new THREE.Camera());
+  const exitRight = useRef(new THREE.Vector3());
+  const exitWorldUp = useRef(new THREE.Vector3(0, 1, 0));
+  const exitForward = useRef(new THREE.Vector3());
   const projectMotion = useRef(0);
   const projectMotionFrom = useRef(0);
   const projectMotionTo = useRef(0);
@@ -248,6 +299,20 @@ export function CinematicCamera({
   const foldEndQuaternion = useRef(new THREE.Quaternion());
   const foldQuaternion = useRef(new THREE.Quaternion());
   const foldPointer = useRef(new THREE.Vector2());
+  const desiredPositionScratch = useRef(new THREE.Vector3());
+  const desiredLookAtScratch = useRef(new THREE.Vector3());
+  const cameraDirectionScratch = useRef(new THREE.Vector3());
+  const forwardScratch = useRef(new THREE.Vector3());
+  const lateralScratch = useRef(new THREE.Vector3());
+  const tangentCrossScratch = useRef(new THREE.Vector3());
+  const tunnelPositionScratch = useRef(new THREE.Vector3());
+  const tunnelLookAtScratch = useRef(new THREE.Vector3());
+  const curvePointScratch = useRef(new THREE.Vector3());
+  const tangentBeforeScratch = useRef(new THREE.Vector3());
+  const tangentAfterScratch = useRef(new THREE.Vector3());
+  const springScratch = useRef(new THREE.Vector3());
+  const sightlineScratch = useRef(new THREE.Vector3());
+  const positionDriftScratch = useRef(new THREE.Vector3());
   // Use a Camera, not a generic Object3D: cameras look along local -Z, while
   // Object3D.lookAt aims local +Z at the target and reverses the view direction.
   const foldLookObject = useRef(new THREE.Camera());
@@ -264,6 +329,7 @@ export function CinematicCamera({
   useFrame((state, delta) => {
     const camera = state.camera as THREE.PerspectiveCamera;
     const time = state.clock.getElapsedTime();
+    const isExitHandoffFrame = phaseRef.current === "act4_warp_out" && actFourPhase === "act5";
     if (phaseRef.current !== actFourPhase) {
       const previousPhase = phaseRef.current;
       phaseRef.current = actFourPhase;
@@ -272,23 +338,52 @@ export function CinematicCamera({
         // Start the breach at the charged camera pose. Reusing the old wide
         // establishing point would pull the camera backward at the exact
         // moment the visitor crosses the hold threshold.
-        const plungeStart = camera.position.clone();
-        currentPos.current.copy(plungeStart);
+        breachStart.current.copy(camera.position);
+        currentPos.current.copy(camera.position);
         // The hold charge settles at 52°. Lock that authored handoff pose so
         // the first breach frame cannot inherit a stale damped lens value.
         currentFov.current = 52;
         camera.fov = 52;
         camera.updateProjectionMatrix();
         cameraRoll.current = 0;
-        const plungeExit = WORMHOLE_CURVE.getPointAt(0);
-        const firstStation = getActFourProjectPose(0);
-        breachCurve.current = new THREE.CatmullRomCurve3([plungeStart, plungeExit], false, "centripetal");
-        arrivalTarget.current = firstStation.target.clone();
+        arrivalTarget.current.copy(WORMHOLE_ARRIVAL_POSE.target);
       }
       if (actFourPhase === "act4_warp_out") {
-        const exitPaths = createActFourExitPaths(actFourProjectIndex);
-        returnPositionCurve.current = exitPaths.position;
-        returnTargetCurve.current = exitPaths.target;
+        exitStartPosition.current.copy(camera.position);
+        exitStartQuaternion.current.copy(camera.quaternion);
+        exitStartFov.current = camera.fov;
+        exitStartTarget.current.copy(camera.position).addScaledVector(camera.getWorldDirection(cameraDirectionScratch.current), 12);
+        exitLookObject.current.position.copy(exitEndPosition.current);
+        exitLookObject.current.up.set(0, 1, 0);
+        exitLookObject.current.lookAt(exitEndTarget.current);
+        exitEndQuaternion.current.copy(exitLookObject.current.quaternion);
+        exitYawQuaternion.current.setFromAxisAngle(exitWorldUp.current, Math.PI).multiply(exitStartQuaternion.current);
+        exitCorrectionQuaternion.current.copy(exitEndQuaternion.current)
+          .multiply(exitInverseQuaternion.current.copy(exitYawQuaternion.current).invert());
+        exitRight.current.set(1, 0, 0).applyQuaternion(exitStartQuaternion.current).normalize();
+        exitForward.current.set(0, 0, -1).applyQuaternion(exitStartQuaternion.current).normalize();
+        exitPullbackPosition.current.copy(exitStartPosition.current).addScaledVector(exitForward.current, -1.5).addScaledVector(exitWorldUp.current, -0.25);
+        exitMidPosition.current.copy(exitStartPosition.current).lerp(exitEndPosition.current, 0.72)
+          .addScaledVector(exitRight.current, 1.6).addScaledVector(exitWorldUp.current, 0.55);
+        exitControlOne.current.copy(exitPullbackPosition.current).addScaledVector(exitRight.current, 4.2).addScaledVector(exitWorldUp.current, 0.8);
+        exitControlTwo.current.copy(exitMidPosition.current).addScaledVector(exitRight.current, 2.3).addScaledVector(exitWorldUp.current, 0.45);
+        currentPos.current.copy(camera.position);
+        currentLookAt.current.copy(exitStartTarget.current);
+        currentFov.current = camera.fov;
+        cameraVelocity.current.set(0, 0, 0);
+        targetVelocity.current.set(0, 0, 0);
+      }
+      if (previousPhase === "act4_warp_out" && actFourPhase === "act5") {
+        smoothProgress.current = clampedProgress;
+        currentPos.current.copy(exitEndPosition.current);
+        currentLookAt.current.copy(exitEndTarget.current);
+        currentFov.current = 51.5;
+        camera.position.copy(exitEndPosition.current);
+        camera.quaternion.copy(exitEndQuaternion.current);
+        camera.fov = 51.5;
+        camera.updateProjectionMatrix();
+        cameraVelocity.current.set(0, 0, 0);
+        targetVelocity.current.set(0, 0, 0);
       }
       if (actFourPhase === "act4_vault") {
         projectMotion.current = 0;
@@ -298,7 +393,7 @@ export function CinematicCamera({
         if (previousPhase === "act4_warp_in") {
           const firstStation = ACT_FOUR_FOLD_POSES[0];
           foldStartPosition.current.copy(camera.position);
-          foldStartTarget.current.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(12));
+          foldStartTarget.current.copy(camera.position).addScaledVector(camera.getWorldDirection(cameraDirectionScratch.current), 12);
           foldEndPosition.current.copy(firstStation.camera);
           foldEndTarget.current.copy(firstStation.target);
           foldControlOne.current.copy(foldStartPosition.current).lerp(foldEndPosition.current, 1 / 3);
@@ -343,8 +438,8 @@ export function CinematicCamera({
     const localT = THREE.MathUtils.clamp((p - from.progress) / segmentLength, 0, 1);
     const easedT = localT * localT * (3.0 - 2.0 * localT);
 
-    const desiredPosition = new THREE.Vector3().lerpVectors(from.camera, to.camera, easedT);
-    const desiredLookAt = new THREE.Vector3().lerpVectors(from.lookAt, to.lookAt, easedT);
+    const desiredPosition = desiredPositionScratch.current.lerpVectors(from.camera, to.camera, easedT);
+    const desiredLookAt = desiredLookAtScratch.current.lerpVectors(from.lookAt, to.lookAt, easedT);
     let desiredFov = THREE.MathUtils.lerp(from.fov, to.fov, easedT);
     let authoredActFiveRoll = 0;
     let authoredActFivePitch = 0;
@@ -355,6 +450,7 @@ export function CinematicCamera({
     let authoredActSixYaw = 0;
     let actSixCameraActive = false;
     let foldQuaternionActive = false;
+    let exitQuaternionActive = false;
 
     // The Act V entry blends out of the existing Act IV camera, then follows
     // keyed Catmull-Rom position and target splines through all four artifacts.
@@ -375,8 +471,8 @@ export function CinematicCamera({
         authoredActFiveYaw = entryArc * 0.055;
       } else {
         const progress = THREE.MathUtils.clamp((p - ACT_FIVE_TIMING.cameraStart) / (ACT_FIVE_TIMING.sceneExit - ACT_FIVE_TIMING.cameraStart), 0, 1);
-        desiredPosition.copy(pointOnKeyedCurve(ACT_FIVE_POSITION_CURVE, progress));
-        desiredLookAt.copy(pointOnKeyedCurve(ACT_FIVE_TARGET_CURVE, progress));
+        desiredPosition.copy(pointOnKeyedCurve(ACT_FIVE_POSITION_CURVE, progress, desiredPositionScratch.current));
+        desiredLookAt.copy(pointOnKeyedCurve(ACT_FIVE_TARGET_CURVE, progress, desiredLookAtScratch.current));
         let bank = 0;
         let speedRamp = 0;
         for (let index = 0; index < 3; index += 1) {
@@ -390,8 +486,8 @@ export function CinematicCamera({
           authoredActFiveYaw += travel * turnSign * 0.045;
           speedRamp = Math.max(speedRamp, travel);
           if (travel > 0) {
-            const forward = desiredLookAt.clone().sub(desiredPosition).normalize();
-            const lateral = forward.clone().cross(new THREE.Vector3(0, 1, 0)).normalize();
+            const forward = forwardScratch.current.subVectors(desiredLookAt, desiredPosition).normalize();
+            const lateral = lateralScratch.current.crossVectors(forward, WORLD_UP).normalize();
             desiredPosition.addScaledVector(lateral, turnSign * travel * 0.52);
             desiredPosition.y += travel * (index % 2 === 0 ? 0.28 : -0.22);
           }
@@ -424,20 +520,20 @@ export function CinematicCamera({
       camera.up.set(0, 1, 0);
       const tunnelProgress = THREE.MathUtils.clamp((flight - tunnelStart) / (tunnelEnd - tunnelStart), 0, 1);
       const tunnelU = tunnelProgress * 0.96;
-      const tunnelPosition = WORMHOLE_CURVE.getPointAt(tunnelU);
-      const tunnelLookAt = WORMHOLE_CURVE.getPointAt(Math.min(1, tunnelU + 0.065));
+      const tunnelPosition = WORMHOLE_CURVE.getPointAt(tunnelU, tunnelPositionScratch.current);
+      const tunnelLookAt = WORMHOLE_CURVE.getPointAt(Math.min(1, tunnelU + 0.065), tunnelLookAtScratch.current);
       const tunnelFov = THREE.MathUtils.lerp(92, 108, Math.sin(tunnelProgress * Math.PI * 0.5));
       if (flight < tunnelStart) {
         const u = THREE.MathUtils.clamp(flight / breachEnd, 0, 1);
         const stage = Math.pow(u, 2.7);
-        desiredPosition.copy((breachCurve.current ?? ACT_FOUR_EXIT_CAMERA_PATH).getPointAt(stage));
-        desiredLookAt.copy(ACT_FOUR_CORE_POSITION).add(new THREE.Vector3(0, 0, -24));
+        desiredPosition.copy(breachStart.current).lerp(ACT_FOUR_CORE_POSITION, stage);
+        desiredLookAt.copy(ACT_FOUR_CORE_POSITION).add(TUNNEL_LOOK_OFFSET);
         desiredFov = THREE.MathUtils.lerp(52, 92, stage);
         authoredActFiveRoll = 0;
       } else if (flight < arrivalStart) {
-        const tangentBefore = WORMHOLE_CURVE.getTangentAt(Math.max(0, tunnelU - 0.015));
-        const tangentAfter = WORMHOLE_CURVE.getTangentAt(Math.min(1, tunnelU + 0.015));
-        const bendSign = Math.sign(tangentBefore.clone().cross(tangentAfter).z);
+        const tangentBefore = WORMHOLE_CURVE.getTangentAt(Math.max(0, tunnelU - 0.015), tangentBeforeScratch.current);
+        const tangentAfter = WORMHOLE_CURVE.getTangentAt(Math.min(1, tunnelU + 0.015), tangentAfterScratch.current);
+        const bendSign = Math.sign(tangentCrossScratch.current.crossVectors(tangentBefore, tangentAfter).z);
         const bendBank = bendSign * THREE.MathUtils.degToRad(7.5) * Math.sin(tunnelProgress * Math.PI);
         const requestedBank = THREE.MathUtils.degToRad(32) * Math.sin(tunnelProgress * Math.PI * 0.5) + bendBank;
         authoredActFiveRoll = THREE.MathUtils.clamp(requestedBank, -THREE.MathUtils.degToRad(32), THREE.MathUtils.degToRad(32));
@@ -447,8 +543,8 @@ export function CinematicCamera({
           const u = THREE.MathUtils.clamp(flight / breachEnd, 0, 1);
           const plunge = Math.pow(u, 2.7);
           const blend = THREE.MathUtils.smoothstep(flight, tunnelStart, breachEnd);
-          desiredPosition.lerpVectors((breachCurve.current ?? ACT_FOUR_EXIT_CAMERA_PATH).getPointAt(plunge), tunnelPosition, blend);
-          desiredLookAt.lerpVectors(ACT_FOUR_CORE_POSITION.clone().add(new THREE.Vector3(0, 0, -24)), tunnelLookAt, blend);
+          desiredPosition.lerpVectors(curvePointScratch.current.copy(breachStart.current).lerp(ACT_FOUR_CORE_POSITION, plunge), tunnelPosition, blend);
+          desiredLookAt.lerpVectors(ACT_FOUR_CORE_POSITION, tunnelLookAt, blend).addScaledVector(TUNNEL_LOOK_OFFSET, 1 - blend);
           desiredFov = THREE.MathUtils.lerp(THREE.MathUtils.lerp(52, 92, plunge), tunnelFov, blend);
           authoredActFiveRoll *= blend;
           authoredActFivePitch *= blend;
@@ -461,19 +557,19 @@ export function CinematicCamera({
       } else {
         const u = THREE.MathUtils.clamp((flight - arrivalStart) / (1 - arrivalStart), 0, 1);
         const stage = 1 - Math.pow(1 - u, 3.5);
-        desiredPosition.lerpVectors(WORMHOLE_CURVE.getPointAt(0.96), WORMHOLE_ARRIVAL_POSE.camera, stage);
+        desiredPosition.lerpVectors(WORMHOLE_CURVE.getPointAt(0.96, curvePointScratch.current), WORMHOLE_ARRIVAL_POSE.camera, stage);
         desiredFov = THREE.MathUtils.lerp(108, 42, stage);
-        authoredActFiveRoll = THREE.MathUtils.degToRad(32) * (1 - stage);
+        const levelProgress = THREE.MathUtils.smoothstep(flight, 1 - 0.25 / ACT_FOUR_WARP_IN_DURATION_SECONDS, 1);
+        authoredActFiveRoll = THREE.MathUtils.degToRad(32) * (1 - stage) * (1 - levelProgress);
         authoredActFivePitch = 0;
         authoredActFiveYaw = 0;
-        desiredLookAt.lerpVectors(WORMHOLE_CURVE.getPointAt(1), arrivalTarget.current ?? WORMHOLE_ARRIVAL_POSE.target, stage);
+        desiredLookAt.lerpVectors(WORMHOLE_CURVE.getPointAt(1, curvePointScratch.current), arrivalTarget.current, stage);
       }
     } else if (actFourPhase === "act4_vault") {
       foldQuaternionActive = true;
       camera.up.set(0, 1, 0);
       const nextIndex = THREE.MathUtils.clamp(Math.round(actFourProjectIndex), 0, ACT_FOUR_FOLD_POSES.length - 1);
       if (nextIndex !== projectMotionTo.current) {
-        const fromPose = ACT_FOUR_FOLD_POSES[projectMotionTo.current] ?? ACT_FOUR_FOLD_POSES[0];
         const toPose = ACT_FOUR_FOLD_POSES[nextIndex] ?? ACT_FOUR_FOLD_POSES[0];
         projectMotionFrom.current = projectMotion.current;
         projectMotionTo.current = nextIndex;
@@ -487,13 +583,10 @@ export function CinematicCamera({
         foldLookObject.current.up.set(0, 1, 0);
         foldLookObject.current.lookAt(toPose.target);
         foldEndQuaternion.current.copy(foldLookObject.current.quaternion);
-        const targetDelta = toPose.target.clone().sub(fromPose.target);
-        const side = new THREE.Vector3(targetDelta.z, 0, -targetDelta.x).normalize();
-        if (side.lengthSq() < 0.1) side.set(1, 0, 0);
-        const startRadial = camera.position.clone().sub(currentLookAt.current).normalize();
-        const endRadial = toPose.camera.clone().sub(toPose.target).normalize();
-        foldControlOne.current.copy(camera.position).addScaledVector(startRadial, 2.3).addScaledVector(side, 4.2);
-        foldControlTwo.current.copy(toPose.camera).addScaledVector(endRadial, 2.3).addScaledVector(side, -4.2);
+        // The shared fixed target and authored camera offsets create the subtle orbital sweep.
+        // Collinear Bezier controls keep the glide smooth without adding a box-room turn.
+        foldControlOne.current.copy(camera.position).lerp(toPose.camera, 1 / 3);
+        foldControlTwo.current.copy(camera.position).lerp(toPose.camera, 2 / 3);
         foldTransitionActive.current = true;
       }
       const rawFlight = foldTransitionActive.current
@@ -504,18 +597,14 @@ export function CinematicCamera({
         : rawFlight < 0.5 ? 4 * rawFlight ** 3 : 1 - Math.pow(-2 * rawFlight + 2, 3) / 2;
       const destination = ACT_FOUR_FOLD_POSES[projectMotionTo.current] ?? ACT_FOUR_FOLD_POSES[0];
       if (foldTransitionActive.current) {
-        desiredPosition.copy(cubicBezier(foldStartPosition.current, foldControlOne.current, foldControlTwo.current, foldEndPosition.current, flight));
+        cubicBezier(foldStartPosition.current, foldControlOne.current, foldControlTwo.current, foldEndPosition.current, flight, desiredPosition);
         desiredLookAt.lerpVectors(foldStartTarget.current, foldEndTarget.current, flight);
         const elapsed = rawFlight;
         if (arrivalSettleActive.current) desiredFov = THREE.MathUtils.lerp(foldStartFov.current, foldEndFov.current, flight);
-        else if (elapsed < 0.38) desiredFov = THREE.MathUtils.lerp(42, 51, THREE.MathUtils.smoothstep(elapsed, 0, 0.38));
-        else if (elapsed < 0.64) desiredFov = 51;
-        else desiredFov = THREE.MathUtils.lerp(51, 42, THREE.MathUtils.smoothstep(elapsed, 0.64, 1));
-        const direction = Math.sign(projectMotionTo.current - projectMotionFrom.current) || 1;
+        else if (elapsed < 0.38) desiredFov = THREE.MathUtils.lerp(42, 46, THREE.MathUtils.smoothstep(elapsed, 0, 0.38));
+        else if (elapsed < 0.64) desiredFov = 46;
+        else desiredFov = THREE.MathUtils.lerp(46, 42, THREE.MathUtils.smoothstep(elapsed, 0.64, 1));
         foldQuaternion.current.copy(foldStartQuaternion.current).slerp(foldEndQuaternion.current, flight);
-        if (!arrivalSettleActive.current) {
-          foldQuaternion.current.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), THREE.MathUtils.degToRad(9) * Math.sin(rawFlight * Math.PI) * direction));
-        }
         projectMotion.current = THREE.MathUtils.lerp(projectMotionFrom.current, projectMotionTo.current, flight);
         if (rawFlight >= 1) {
           foldTransitionActive.current = false;
@@ -533,24 +622,63 @@ export function CinematicCamera({
         foldQuaternion.current.copy(foldLookObject.current.quaternion);
         const pointerWeight = THREE.MathUtils.clamp((time - projectMotionStartedAt.current - foldTransitionDuration.current) / 0.45, 0, 1);
         foldPointer.current.lerp(state.pointer, 1 - Math.exp(-4.2 * delta));
-        desiredPosition.x += foldPointer.current.x * 0.45 * pointerWeight;
-        desiredPosition.y += foldPointer.current.y * 0.25 * pointerWeight;
-        desiredLookAt.x += foldPointer.current.x * 0.11 * pointerWeight;
-        desiredLookAt.y += foldPointer.current.y * 0.07 * pointerWeight;
+        desiredPosition.addScaledVector(ACT_FOUR_STAGE_BASIS.right, foldPointer.current.x * 0.45 * pointerWeight);
+        desiredPosition.addScaledVector(ACT_FOUR_STAGE_BASIS.up, foldPointer.current.y * 0.25 * pointerWeight);
         foldLookObject.current.position.copy(desiredPosition);
         foldLookObject.current.lookAt(desiredLookAt);
         foldQuaternion.current.copy(foldLookObject.current.quaternion);
       }
       authoredActFiveRoll = 0;
     } else if (actFourPhase === "act4_warp_out") {
-      const flight = THREE.MathUtils.clamp((time - phaseStartedAt.current - 0.22) / 0.9, 0, 1);
-      const eased = THREE.MathUtils.smoothstep(flight, 0, 1);
-      const positionCurve = returnPositionCurve.current ?? ACT_FOUR_EXIT_CAMERA_PATH;
-      const targetCurve = returnTargetCurve.current ?? ACT_FOUR_EXIT_TARGET_PATH;
-      desiredPosition.copy(positionCurve.getPointAt(eased));
-      desiredLookAt.copy(targetCurve.getPointAt(eased));
-      desiredFov = THREE.MathUtils.lerp(42, 82, eased);
-      authoredActFiveRoll = Math.sin(flight * Math.PI) * 0.035;
+      const flight = THREE.MathUtils.clamp(actFourExitProgress, 0, 1);
+      const pullback = THREE.MathUtils.clamp(flight / 0.15, 0, 1);
+      const pullbackEase = pullback * pullback * (3 - 2 * pullback);
+      if (flight <= 0.15) {
+        desiredPosition.lerpVectors(exitStartPosition.current, exitPullbackPosition.current, pullbackEase);
+        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, pullbackEase * 0.04);
+      } else if (flight <= 0.56) {
+        const arcT = THREE.MathUtils.smootherstep((flight - 0.15) / 0.41, 0, 1);
+        cubicBezier(exitPullbackPosition.current, exitControlOne.current, exitControlTwo.current, exitMidPosition.current, arcT, desiredPosition);
+        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, THREE.MathUtils.smoothstep(arcT, 0, 1) * 0.78);
+      } else {
+        const settle = (flight - 0.56) / 0.44;
+        const settleEase = THREE.MathUtils.smootherstep(settle, 0, 1);
+        desiredPosition.lerpVectors(exitMidPosition.current, exitEndPosition.current, settleEase);
+        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, THREE.MathUtils.lerp(0.78, 1, settleEase));
+      }
+      const settle = THREE.MathUtils.clamp((flight - 0.56) / 0.44, 0, 1);
+      const slowLanding = THREE.MathUtils.smootherstep(settle, 0, 1);
+      const whipT = THREE.MathUtils.clamp((flight - 0.15) / 0.41, 0, 1);
+      const spinProgress = flight < 0.15
+        ? 0
+        : flight <= 0.56
+          // Asymmetric quartic ramp: its peak angular velocity lands near p=.38.
+          ? 0.78 * whipT * whipT * (2.24765 - 0.4953 * whipT - 0.75235 * whipT * whipT)
+          : 0.78 + 0.22 * slowLanding;
+      exitYawQuaternion.current.setFromAxisAngle(exitWorldUp.current, Math.PI * spinProgress).multiply(exitStartQuaternion.current);
+      if (flight <= 0.56) exitQuaternion.current.copy(exitYawQuaternion.current);
+      else {
+        exitCorrectionBlendQuaternion.current.identity().slerp(exitCorrectionQuaternion.current, slowLanding);
+        exitQuaternion.current.copy(exitCorrectionBlendQuaternion.current).multiply(exitYawQuaternion.current);
+      }
+      const bankDegrees = flight < 0.15
+        ? THREE.MathUtils.lerp(0, -4.5, pullbackEase)
+        : flight < 0.38
+          ? THREE.MathUtils.lerp(-4.5, 20, THREE.MathUtils.smoothstep(flight, 0.15, 0.38))
+          : flight <= 0.56
+            ? 20
+            : 20 * (1 - slowLanding);
+      exitBankQuaternion.current.setFromAxisAngle(exitBankAxis.current, THREE.MathUtils.degToRad(bankDegrees));
+      exitQuaternion.current.multiply(exitBankQuaternion.current);
+      desiredFov = flight < 0.15
+        ? THREE.MathUtils.lerp(exitStartFov.current, exitStartFov.current - 3, pullbackEase)
+        : flight < 0.38
+          ? THREE.MathUtils.lerp(exitStartFov.current - 3, exitStartFov.current + 10, THREE.MathUtils.smoothstep(flight, 0.15, 0.38))
+          : flight <= 0.56
+            ? exitStartFov.current + 10
+            : THREE.MathUtils.lerp(exitStartFov.current + 10, 51.5, slowLanding);
+      exitQuaternionActive = true;
+      authoredActFiveRoll = 0;
     }
 
     // Act I breathes before the first scroll: a small authored arc from the
@@ -607,9 +735,9 @@ export function CinematicCamera({
       const step = Math.min(delta, 1 / 30);
       const omega = 7.2;
       const dampingRatio = 0.88;
-      cameraVelocity.current.addScaledVector(desiredPosition.clone().sub(currentPos.current).multiplyScalar(omega * omega)
+      cameraVelocity.current.addScaledVector(springScratch.current.subVectors(desiredPosition, currentPos.current).multiplyScalar(omega * omega)
         .addScaledVector(cameraVelocity.current, -2 * dampingRatio * omega), step);
-      targetVelocity.current.addScaledVector(desiredLookAt.clone().sub(currentLookAt.current).multiplyScalar(omega * omega)
+      targetVelocity.current.addScaledVector(springScratch.current.subVectors(desiredLookAt, currentLookAt.current).multiplyScalar(omega * omega)
         .addScaledVector(targetVelocity.current, -2 * dampingRatio * omega), step);
       currentPos.current.addScaledVector(cameraVelocity.current, step);
       currentLookAt.current.addScaledVector(targetVelocity.current, step);
@@ -622,7 +750,7 @@ export function CinematicCamera({
       currentFov.current = desiredFov;
       cameraVelocity.current.set(0, 0, 0);
       targetVelocity.current.set(0, 0, 0);
-    } else if (foldQuaternionActive) {
+    } else if (foldQuaternionActive || exitQuaternionActive) {
       // Fold motion is a timed spline: apply each sampled pose directly so the
       // 900ms flight lands on the exact next station without a spring tail.
       currentPos.current.copy(desiredPosition);
@@ -641,7 +769,9 @@ export function CinematicCamera({
     // Subtle handheld-cinema drift while scrolling; very small so the scene stays premium.
     const actFourBreathing = actFourPhase === "act4_exterior";
     const actFourCharging = actFourBreathing && charge > 0;
-    const drift = Math.sin(time * 0.45 + p * Math.PI * 2) * (actFourBreathing ? (actFourCharging ? 0 : 0.006) : 0.01);
+    const drift = exitQuaternionActive || isExitHandoffFrame
+      ? 0
+      : Math.sin(time * 0.45 + p * Math.PI * 2) * (actFourBreathing ? (actFourCharging ? 0 : 0.006) : 0.01);
     const warpProgress = isWarping ? THREE.MathUtils.clamp((time - phaseStartedAt.current) / ACT_FOUR_WARP_IN_DURATION_SECONDS, 0, 1) : 0;
     const rimPassTremor = isWarping
       ? THREE.MathUtils.smoothstep(warpProgress, 0, 0.25) * (1 - THREE.MathUtils.smoothstep(warpProgress, 0.25, 0.34))
@@ -652,35 +782,27 @@ export function CinematicCamera({
     const warpSettle = isWarping ? Math.max(rimPassTremor, tunnelFlightTremor, 0.12 * (1 - THREE.MathUtils.smoothstep(warpProgress, 0.84, 0.98))) : 0;
     const chargeTremor = THREE.MathUtils.smoothstep(charge, 0.55, 1);
     const noiseEnvelope = actFiveCameraActive ? 1 : charge > 0 ? chargeTremor : isWarping ? warpSettle : 0;
-    const smoothRigNoise = (frequency: number, phase: number) => {
-      const sample = time * frequency + phase;
-      const cell = Math.floor(sample);
-      const local = sample - cell;
-      const eased = local * local * (3 - 2 * local);
-      const a = Math.sin(cell * 127.1 + phase * 311.7) * 43758.5453;
-      const b = Math.sin((cell + 1) * 127.1 + phase * 311.7) * 43758.5453;
-      return THREE.MathUtils.lerp(a - Math.floor(a) - 0.5, b - Math.floor(b) - 0.5, eased);
-    };
     if (actFourCharging) {
       // Keep charging tremor symmetric and on the optical axis: no lateral
       // translation, camera bank, or angle change can peel the disk layers apart.
-      const sightline = currentLookAt.current.clone().sub(currentPos.current).normalize();
-      const axialTremor = smoothRigNoise(48, 0.31) * 0.0024 * chargeTremor;
+      const sightline = sightlineScratch.current.subVectors(currentLookAt.current, currentPos.current).normalize();
+      const axialTremor = sampleRigNoise(time, 48, 0.31) * 0.0024 * chargeTremor;
       cameraNoise.current.copy(sightline).multiplyScalar(axialTremor);
     } else {
       cameraNoise.current.set(
-        smoothRigNoise(noiseEnvelope > 0 ? 26 : 7.4, 0.31) * (isWarping ? 0.028 : 0.0042) * noiseEnvelope,
-        smoothRigNoise(noiseEnvelope > 0 ? 22 : 6.1, 1.77) * (isWarping ? 0.022 : 0.0032) * noiseEnvelope,
-        smoothRigNoise(noiseEnvelope > 0 ? 22 : 8.2, 2.43) * (isWarping ? 0.009 : 0.0012) * noiseEnvelope,
+        sampleRigNoise(time, noiseEnvelope > 0 ? 26 : 7.4, 0.31) * (isWarping ? 0.028 : 0.0042) * noiseEnvelope,
+        sampleRigNoise(time, noiseEnvelope > 0 ? 22 : 6.1, 1.77) * (isWarping ? 0.022 : 0.0032) * noiseEnvelope,
+        sampleRigNoise(time, noiseEnvelope > 0 ? 22 : 8.2, 2.43) * (isWarping ? 0.009 : 0.0012) * noiseEnvelope,
       );
     }
 
-    camera.position.copy(currentPos.current).add(new THREE.Vector3(drift, drift * 0.35, 0)).add(cameraNoise.current);
+    camera.position.copy(currentPos.current).add(positionDriftScratch.current.set(drift, drift * 0.35, 0)).add(cameraNoise.current);
     if (actFourPhase === "act4_exterior") {
       const pulseAge = (performance.now() - gatePulseAt.current) / 420;
       if (pulseAge >= 0 && pulseAge < 1) camera.position.z += Math.sin((1 - pulseAge) * Math.PI) * 0.16;
     }
-    if (foldQuaternionActive) camera.quaternion.copy(foldQuaternion.current);
+    if (exitQuaternionActive) camera.quaternion.copy(exitQuaternion.current);
+    else if (foldQuaternionActive) camera.quaternion.copy(foldQuaternion.current);
     else camera.lookAt(currentLookAt.current);
     const actFourCameraActive = actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
     const targetRoll = actFiveCameraActive || actFourCameraActive ? authoredActFiveRoll : actSixCameraActive ? authoredActSixRoll : 0;
@@ -691,7 +813,7 @@ export function CinematicCamera({
       cameraRoll.current = 0;
       cameraPitch.current = 0;
       cameraYaw.current = 0;
-    } else if (isWarping) {
+    } else if (isWarping || exitQuaternionActive) {
       // The warp roll is part of the authored physical flight; apply its
       // continuously sampled value directly so it reaches the full bank and
       // completes the 42°→0° braking unwind on the same frames as the camera.
@@ -703,7 +825,7 @@ export function CinematicCamera({
       cameraPitch.current = THREE.MathUtils.damp(cameraPitch.current, targetPitch, cinematicCameraActive ? 5.2 : 8, delta);
       cameraYaw.current = THREE.MathUtils.damp(cameraYaw.current, targetYaw, cinematicCameraActive ? 5.2 : 8, delta);
     }
-    if (!foldQuaternionActive) {
+    if (!foldQuaternionActive && !exitQuaternionActive) {
       camera.rotateY(cameraYaw.current);
       camera.rotateX(cameraPitch.current);
       camera.rotateZ(cameraRoll.current);
@@ -712,15 +834,18 @@ export function CinematicCamera({
       camera.position.x += Math.sin(time * 0.19) * 0.008;
       camera.position.y += Math.cos(time * 0.16) * 0.006;
     }
-    if (isWarping || actFourPhase === "act4_warp_out") {
+    if (isWarping) {
       const shake = isWarping
         ? THREE.MathUtils.smoothstep(Math.sin(time * 0.7) * 0.5 + 0.5, 0.15, 0.85) * warpSettle
         : THREE.MathUtils.smoothstep(Math.sin(time * 0.7) * 0.5 + 0.5, 0.15, 0.85);
-      camera.rotateX(smoothRigNoise(31, 5.3) * 0.009 * shake);
-      camera.rotateY(smoothRigNoise(27, 9.1) * 0.011 * shake);
-      camera.rotateZ(smoothRigNoise(34, 14.4) * 0.015 * shake);
+      camera.rotateX(sampleRigNoise(time, 31, 5.3) * 0.009 * shake);
+      camera.rotateY(sampleRigNoise(time, 27, 9.1) * 0.011 * shake);
+      const arrivalLevel = isWarping
+        ? THREE.MathUtils.smoothstep(THREE.MathUtils.clamp((time - phaseStartedAt.current) / ACT_FOUR_WARP_IN_DURATION_SECONDS, 0, 1), 1 - 0.25 / ACT_FOUR_WARP_IN_DURATION_SECONDS, 1)
+        : 1;
+      camera.rotateZ(sampleRigNoise(time, 34, 14.4) * 0.015 * shake * (1 - arrivalLevel));
     }
-    camera.fov = currentFov.current + lensDistortion * 15;
+    camera.fov = currentFov.current + (exitQuaternionActive || isExitHandoffFrame ? 0 : lensDistortion * 15);
     camera.updateProjectionMatrix();
   });
 
