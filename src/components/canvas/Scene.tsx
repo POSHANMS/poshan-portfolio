@@ -156,11 +156,13 @@ export default function Scene({
   const exteriorStrength = 1 - skillVaultStrength;
   // Act V is a true location change: retain the stars, but leave the physical desk-world behind.
   const isExitingActFour = actFourPhase === "act4_warp_out";
-  const actFiveReveal = isExitingActFour ? smoothstep(0.26, 0.65, actFourExitProgress) : 0;
+  const actFiveReveal = isExitingActFour
+    ? smoothstep(0.34, 0.85, actFourExitProgress)
+    : actFourPhase === "act5" ? 1 : 0;
   const actFiveSceneProgress = isExitingActFour
     ? THREE.MathUtils.lerp(ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.cameraStart, actFiveReveal)
     : scrollProgress;
-  const actFivePresentationPhase = isExitingActFour && actFourExitProgress >= 0.26 ? "act5" : actFourPhase;
+  const actFivePresentationPhase = isExitingActFour && actFourExitProgress >= 0.34 ? "act5" : actFourPhase;
   const actFiveStrength = smoothstep(ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.revealInEnd, actFiveSceneProgress)
     * (1 - smoothstep(ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit, actFiveSceneProgress));
   const actFourOwnsScene = actFourPhase === "act4_exterior" || actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
@@ -290,6 +292,7 @@ export default function Scene({
             prewarm={actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || isExitingActFour}
             exitTransition={isExitingActFour}
             exitTransitionProgress={actFourExitProgress}
+            actFiveReveal={actFiveReveal}
             particleCount={deviceTier === "mobile" ? 4_200 : deviceTier === "tablet" ? 8_600 : 14_500}
           />
           <group visible={isActSix && !actFourExteriorActive}><ActSixWorld scrollProgress={scrollProgress} deviceTier={deviceTier} /></group>

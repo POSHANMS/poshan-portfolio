@@ -637,17 +637,17 @@ export function CinematicCamera({
         desiredPosition.lerpVectors(exitStartPosition.current, exitPullbackPosition.current, pullbackEase);
         desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, pullbackEase * 0.04);
       } else if (flight <= 0.56) {
-        const arcT = (flight - 0.15) / 0.41;
+        const arcT = THREE.MathUtils.smootherstep((flight - 0.15) / 0.41, 0, 1);
         cubicBezier(exitPullbackPosition.current, exitControlOne.current, exitControlTwo.current, exitMidPosition.current, arcT, desiredPosition);
         desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, THREE.MathUtils.smoothstep(arcT, 0, 1) * 0.78);
       } else {
         const settle = (flight - 0.56) / 0.44;
-        const settleEase = 1 - Math.pow(1 - settle, 4.5);
+        const settleEase = THREE.MathUtils.smootherstep(settle, 0, 1);
         desiredPosition.lerpVectors(exitMidPosition.current, exitEndPosition.current, settleEase);
         desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, THREE.MathUtils.lerp(0.78, 1, settleEase));
       }
       const settle = THREE.MathUtils.clamp((flight - 0.56) / 0.44, 0, 1);
-      const slowLanding = 1 - Math.pow(1 - settle, 4.5);
+      const slowLanding = THREE.MathUtils.smootherstep(settle, 0, 1);
       const whipT = THREE.MathUtils.clamp((flight - 0.15) / 0.41, 0, 1);
       const spinProgress = flight < 0.15
         ? 0
@@ -664,19 +664,19 @@ export function CinematicCamera({
       const bankDegrees = flight < 0.15
         ? THREE.MathUtils.lerp(0, -4.5, pullbackEase)
         : flight < 0.38
-          ? THREE.MathUtils.lerp(-4.5, 26, THREE.MathUtils.smoothstep(flight, 0.15, 0.38))
+          ? THREE.MathUtils.lerp(-4.5, 20, THREE.MathUtils.smoothstep(flight, 0.15, 0.38))
           : flight <= 0.56
-            ? 26
-            : 26 * (1 - slowLanding);
+            ? 20
+            : 20 * (1 - slowLanding);
       exitBankQuaternion.current.setFromAxisAngle(exitBankAxis.current, THREE.MathUtils.degToRad(bankDegrees));
       exitQuaternion.current.multiply(exitBankQuaternion.current);
       desiredFov = flight < 0.15
         ? THREE.MathUtils.lerp(exitStartFov.current, exitStartFov.current - 3, pullbackEase)
         : flight < 0.38
-          ? THREE.MathUtils.lerp(exitStartFov.current - 3, exitStartFov.current + 16, THREE.MathUtils.smoothstep(flight, 0.15, 0.38))
+          ? THREE.MathUtils.lerp(exitStartFov.current - 3, exitStartFov.current + 10, THREE.MathUtils.smoothstep(flight, 0.15, 0.38))
           : flight <= 0.56
-            ? exitStartFov.current + 16
-            : THREE.MathUtils.lerp(exitStartFov.current + 16, 51.5, slowLanding);
+            ? exitStartFov.current + 10
+            : THREE.MathUtils.lerp(exitStartFov.current + 10, 51.5, slowLanding);
       exitQuaternionActive = true;
       authoredActFiveRoll = 0;
     }

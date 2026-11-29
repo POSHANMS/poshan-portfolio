@@ -18,7 +18,7 @@ const WHEEL_GESTURE_GAP_MS = 180;
 // Station 05 is also the vault exit. A longer idle window prevents the tail of
 // the 04 -> 05 trackpad gesture from being mistaken for a deliberate exit.
 const STATION_FIVE_GESTURE_GAP_MS = 1400;
-const EXIT_FLIGHT_MS = 1450;
+const EXIT_FLIGHT_MS = 1600;
 const ACT_FOUR_RETURN_TARGET = ACT_FIVE_TIMING.cameraStart;
 const TRANSITION_PHASES = new Set<ActFourPhase>(["act4_warp_in", "act4_vault", "act4_warp_out"]);
 
@@ -112,7 +112,7 @@ export function useActFourSequence(scrollProgress: number, warpCharge: MutableRe
       lockedScrollY.current = null;
       actFiveHandoffPending.current = true;
       // Land on Act V's first authored camera checkpoint at the exact end of
-      // the 1.45s return rig, then hand camera ownership over on the next frame.
+      // the 1.60s return rig, then hand camera ownership over on the next frame.
       window.dispatchEvent(new CustomEvent("act-four-scroll-lock", { detail: { locked: false } }));
       setTrackProgress(ACT_FOUR_RETURN_TARGET);
       requestAnimationFrame(() => {

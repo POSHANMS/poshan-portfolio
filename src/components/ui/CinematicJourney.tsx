@@ -506,8 +506,8 @@ function ProjectsChapter({
   const copyTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const project = PROJECTS[displayProjectIndex];
   const accent = ACT_FOUR_PROJECT_ACCENTS[displayProjectIndex] ?? ACT_FOUR_PROJECT_ACCENTS[0];
-  const exitFade = phase === "act4_warp_out" ? 1 - smoothstep(0, 0.14, exitProgress) : 1;
-  const showDossier = phase === "act4_vault" || (phase === "act4_warp_out" && exitProgress < 0.14);
+  const exitFade = phase === "act4_warp_out" ? 1 - smoothstep(0, 0.22, exitProgress) : 1;
+  const showDossier = phase === "act4_vault" || (phase === "act4_warp_out" && exitProgress < 0.22);
 
   const setCopyPhaseNow = useCallback((next: "idle" | "folding" | "arriving") => {
     copyPhaseRef.current = next;
@@ -1151,7 +1151,7 @@ export default function CinematicJourney({
         exitProgress={actFourExitProgress}
       />
       <JourneyChapter
-        presence={actFourReturning ? smoothstep(0.84, 1, actFourExitProgress) : actFourInterior ? 0 : actFiveHudPresence}
+        presence={actFourReturning ? smoothstep(0.78, 1, actFourExitProgress) : actFourInterior ? 0 : actFiveHudPresence}
         progress={actFiveProgress}
       />
       <ContactChapter presence={actFourInterior || actFourReturning ? 0 : states.contact.presence} progress={states.contact.progress} />
@@ -1160,7 +1160,7 @@ export default function CinematicJourney({
         {chapters.map((chapter) => {
           const active = chapterPresence(scrollProgress, chapter.range, chapter.holdUntilEnd, chapter.persistAtEnd);
           const opacity = chapter.id === "journey" && actFourReturning
-            ? smoothstep(0.84, 1, actFourExitProgress)
+            ? smoothstep(0.78, 1, actFourExitProgress)
             : 0.24 + active * 0.76;
           return (
             <div key={chapter.id} className="flex items-center gap-2" style={{ opacity }}>

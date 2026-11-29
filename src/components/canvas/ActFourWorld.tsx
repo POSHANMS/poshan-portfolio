@@ -13,9 +13,9 @@ const WORMHOLE_RING_COUNT = 32;
 const WARP_NEEDLE_COUNT = 640;
 const WARP_IN_DURATION_SECONDS = ACT_FOUR_WARP_IN_DURATION_MS / 1000;
 const WARP_VAULT_CUTOVER_SECONDS = WARP_IN_DURATION_SECONDS * 0.755;
-const WARP_OUT_DURATION_SECONDS = 1.45;
-const WARP_OUT_VAULT_FADE_START = 0.06;
-const WARP_OUT_VAULT_FADE_END = 0.34;
+const WARP_OUT_DURATION_SECONDS = 1.6;
+const WARP_OUT_VAULT_FADE_START = 0.05;
+const WARP_OUT_VAULT_FADE_END = 0.46;
 function clamp(value: number, min = 0, max = 1) { return Math.max(min, Math.min(max, value)); }
 function smoothstep(edge0: number, edge1: number, value: number) {
   const t = clamp((value - edge0) / (edge1 - edge0));
@@ -859,7 +859,7 @@ export default function ActFourWorld({ phase, projectIndex, warpCharge }: { phas
       vaultOpacityRef.current = vaultOpacity;
       vault.visible = (phase === "act4_warp_in" && age >= WARP_VAULT_CUTOVER_SECONDS)
         || phase === "act4_vault"
-        || (isWarpingOut && exitProgress < WARP_OUT_VAULT_FADE_END);
+        || (isWarpingOut && vaultOpacity > 0.005);
       for (let index = 0; index < vaultMaterials.current.length; index += 1) {
         const material = vaultMaterials.current[index];
         if (material instanceof THREE.ShaderMaterial && (material.uniforms.uVaultOpacity || material.uniforms.uExitOpacity)) {
