@@ -222,12 +222,13 @@ function EnterLaptopCue({ scrollProgress }: { scrollProgress: number }) {
 function ActTwoAboutWorld({ presence, progress }: { presence: number; progress: number }) {
   const shardProgress = (index: number) => smoothstep(index * 0.11, index * 0.11 + 0.28, progress);
   const exitPull = smoothstep(0.76, 1, progress);
+  const exitFade = 1 - smoothstep(0.72, 0.99, progress);
 
   return (
     <div
       className="pointer-events-auto absolute inset-0 overflow-hidden"
       style={{
-        opacity: presence,
+        opacity: presence * exitFade,
         transform: `scale(${1 + exitPull * 0.06}) translateY(${-exitPull * 18}px)`,
         filter: `blur(${exitPull * 2.2}px)`,
         transition: "opacity 180ms linear",
@@ -269,7 +270,7 @@ function ActTwoAboutWorld({ presence, progress }: { presence: number; progress: 
         })}
       </div>
 
-      <div className="absolute right-10 top-[16vh] hidden w-[22rem] border-l border-white/25 pl-6 md:block">
+      <div className="absolute right-10 top-[16vh] hidden w-[22rem] pl-6 md:block">
         <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#ffb3bf]">Inside Profile</p>
         <p className="mt-4 text-sm leading-7 text-white/64">
           BE Computer Science graduate from Karnataka, building full-stack systems, AI tools, and practical campus software.

@@ -165,14 +165,7 @@ function LaptopPortal({ scrollProgress }: { scrollProgress: number }) {
 function EntryProbe({ scrollProgress }: { scrollProgress: number }) {
   const laptopX = useLaptopX();
   const probeRef = useRef<THREE.Group>(null);
-  const trailRef = useRef<THREE.LineSegments>(null);
   const mats = useRef<THREE.MeshBasicMaterial[]>([]);
-
-  const trailGeometry = useMemo(() => {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
-    return geo;
-  }, []);
 
   useFrame((state) => {
     const t = state.clock.getElapsedTime();
@@ -188,13 +181,6 @@ function EntryProbe({ scrollProgress }: { scrollProgress: number }) {
       probeRef.current.scale.setScalar(0.42 + visible * 0.2 + Math.sin(t * 5) * 0.015 * visible);
     }
 
-    if (trailRef.current) {
-      const attr = trailRef.current.geometry.getAttribute("position") as THREE.BufferAttribute;
-      attr.setXYZ(0, -2.15, 0.05, 2.25);
-      attr.setXYZ(1, pos.x, pos.y, pos.z);
-      attr.needsUpdate = true;
-    }
-
     mats.current.forEach((mat, index) => {
       mat.opacity = visible * (index === 0 ? 0.84 : 0.22);
     });
@@ -202,9 +188,6 @@ function EntryProbe({ scrollProgress }: { scrollProgress: number }) {
 
   return (
     <group>
-      <lineSegments ref={trailRef} geometry={trailGeometry}>
-        <lineBasicMaterial color="#ffffff" transparent opacity={0.32} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </lineSegments>
       <group ref={probeRef}>
         <mesh>
           <octahedronGeometry args={[0.16, 0]} />
@@ -355,90 +338,6 @@ function InteriorWorld({ scrollProgress }: { scrollProgress: number }) {
   );
 }
 
-const skillNodes = [
-  { label: "PYTHON", position: [-3.3, 1.65, -1.2], color: "#ff6b7f" },
-  { label: "REACT", position: [-1.55, 2.78, -2.2], color: "#ff1744" },
-  { label: "FLASK API", position: [1.55, 2.36, -2.0], color: "#ffffff" },
-  { label: "SQL DATA", position: [3.2, 0.72, -1.1], color: "#ff8a95" },
-  { label: "AI AGENTS", position: [1.65, -0.86, -1.4], color: "#ff3355" },
-  { label: "SHIP", position: [-2.3, -0.72, -1.2], color: "#ffd0d7" },
-];
-
-function SkillConstellation({ scrollProgress }: { scrollProgress: number }) {
-  const laptopX = useLaptopX();
-  const rootRef = useRef<THREE.Group>(null);
-  const lineRef = useRef<THREE.LineSegments>(null);
-  const nodeMats = useRef<THREE.MeshBasicMaterial[]>([]);
-  const lineMat = useRef<THREE.LineBasicMaterial>(null);
-
-  const lineGeometry = useMemo(() => {
-    const positions: number[] = [];
-    const center = [0, 0.55, -1.4];
-    skillNodes.forEach((node, index) => {
-      positions.push(...center, ...node.position);
-      const next = skillNodes[(index + 1) % skillNodes.length].position;
-      positions.push(...node.position, ...next);
-    });
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    return geo;
-  }, []);
-
-  useFrame((state) => {
-    const t = state.clock.getElapsedTime();
-    // This is the faint destination pattern the cubes answer. It clears before
-    // the relay finishes so the real cubes, rather than labels, own Act III.
-    const visible = phase(scrollProgress, 0.53, 0.68);
-    if (rootRef.current) {
-      rootRef.current.position.x = laptopX;
-      rootRef.current.rotation.y = Math.sin(t * 0.24) * 0.12 + smoothstep(0.55, 0.82, scrollProgress) * 0.22;
-      rootRef.current.position.y = Math.sin(t * 0.7) * 0.05;
-      rootRef.current.scale.setScalar(0.92 + visible * 0.16);
-    }
-    if (lineMat.current) lineMat.current.opacity = visible * 0.22;
-    nodeMats.current.forEach((mat, index) => {
-      mat.opacity = visible * (0.22 + Math.sin(t * 1.8 + index) * 0.08);
-    });
-  });
-
-  return (
-    <group ref={rootRef} position={[laptopX, 0, -1.34]}>
-      <lineSegments ref={lineRef} geometry={lineGeometry}>
-        <lineBasicMaterial ref={lineMat} color="#ff1744" transparent opacity={0} blending={THREE.AdditiveBlending} depthWrite={false} />
-      </lineSegments>
-      {skillNodes.map((node, index) => (
-        <group key={node.label} position={node.position as [number, number, number]}>
-          <mesh>
-            <sphereGeometry args={[0.055, 18, 18]} />
-            <meshBasicMaterial
-              ref={(mat) => {
-                if (mat) nodeMats.current[index] = mat;
-              }}
-              color={node.color}
-              transparent
-              opacity={0}
-              blending={THREE.AdditiveBlending}
-              depthWrite={false}
-            />
-          </mesh>
-          <Text
-            position={[0.14, 0.02, 0]}
-            fontSize={0.105}
-            letterSpacing={0.08}
-            anchorX="left"
-            anchorY="middle"
-            color={node.color}
-            material-transparent
-            material-opacity={phase(scrollProgress, 0.55, 0.66) * 0.45}
-          >
-            {node.label}
-          </Text>
-        </group>
-      ))}
-    </group>
-  );
-}
-
 const projectBeacons = [
   { label: "FINDIT", position: [-3.35, -1.92, -3.65], scale: 1.14 },
   { label: "ZAMINSAATHI", position: [-1.0, -1.92, -4.55], scale: 1.0 },
@@ -582,7 +481,6 @@ export default function StoryWorld({ scrollProgress, actFourPhase = "act3" }: { 
       <EntryProbe scrollProgress={scrollProgress} />
       <LaptopPortal scrollProgress={scrollProgress} />
       <InteriorWorld scrollProgress={scrollProgress} />
-      <SkillConstellation scrollProgress={scrollProgress} />
       {actFourPhase === "act3" && <ProjectBeacons scrollProgress={scrollProgress} />}
       {actFourPhase === "act3" && <TransmissionSignal scrollProgress={scrollProgress} />}
     </group>

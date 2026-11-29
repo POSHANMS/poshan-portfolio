@@ -50,12 +50,14 @@ interface SceneProps {
 function SceneLights({
   powerUpValues,
   isPowerUpActive,
+  laptopBoundaryFade,
   isProjectCore,
   isActFive,
   isActSix,
 }: {
   powerUpValues?: PowerUpStageValues;
   isPowerUpActive?: boolean;
+  laptopBoundaryFade: number;
   isProjectCore: boolean;
   isActFive: boolean;
   isActSix: boolean;
@@ -64,7 +66,7 @@ function SceneLights({
   const s = isPowerUpActive && powerUpValues ? powerUpValues.sceneOpacity : 1;
   const f = isPowerUpActive && powerUpValues ? powerUpValues.floorOpacity : 1;
   const fl = isPowerUpActive && powerUpValues ? powerUpValues.floorFlicker : 1;
-  const l = isPowerUpActive && powerUpValues ? powerUpValues.laptopOpacity : 1;
+  const l = (isPowerUpActive && powerUpValues ? powerUpValues.laptopOpacity : 1) * laptopBoundaryFade;
   const st = isPowerUpActive && powerUpValues ? powerUpValues.starsOpacity : 1;
   const c = isPowerUpActive && powerUpValues ? powerUpValues.cubesOpacity : 1;
   const g = isPowerUpActive && powerUpValues ? powerUpValues.globeOpacity : 1;
@@ -139,12 +141,16 @@ export default function Scene({
   const showGlobe = !isPowerUpActive || (powerUpValues && powerUpValues.globeOpacity > 0.0001);
   const showStars = !isPowerUpActive || (powerUpValues && powerUpValues.starsOpacity > 0.0001);
   const showCubes = !isPowerUpActive || (powerUpValues && powerUpValues.cubesOpacity > 0.0001);
+  // Keep the laptop unchanged through Act II, then dissolve it across the
+  // handoff instead of dropping its entire group at the Act III boundary.
+  const laptopBoundaryFade = 1 - smoothstep(0.54, 0.66, scrollProgress);
+  const showLegacyGlobe = scrollProgress < 0.55 || scrollProgress > 0.85;
 
   // During the wormhole, the normal reveal never gets a frame. The model appears
   // only once its portal transform has started, preventing a duplicate flash.
   const showLaptop = wormholeActive && wormholeValues
     ? wormholeValues.laptopScale > 0.001
-    : scrollProgress < 0.55 && (!isPowerUpActive || (powerUpValues && powerUpValues.laptopOpacity > 0.0001));
+    : scrollProgress < 0.65 && laptopBoundaryFade > 0.005 && (!isPowerUpActive || (powerUpValues && powerUpValues.laptopOpacity > 0.0001));
 
   const floorOpacity = powerUpValues?.floorOpacity ?? 1;
   const starsOpacity = powerUpValues?.starsOpacity ?? 1;
@@ -213,6 +219,7 @@ export default function Scene({
         <SceneLights
           powerUpValues={powerUpValues}
           isPowerUpActive={isPowerUpActive}
+          laptopBoundaryFade={laptopBoundaryFade}
           isProjectCore={isInsideProjectCore}
           isActFive={isActFive}
           isActSix={isActSix}
@@ -226,6 +233,7 @@ export default function Scene({
               starsOpacity={showExitStars
                 ? Math.max(starsOpacity, 0.24) * (0.24 + actFiveReveal * 0.76)
                 : starsOpacity * (isActFive || showActFourStarfield ? 1 : 0.24 + exteriorStrength * 0.76)}
+              fineStarsOnly={smoothstep(0.5, 0.56, scrollProgress) * (1 - smoothstep(0.84, 0.88, scrollProgress))}
               showHeroStars={!isActFive && !isActSix && !actFourOwnsScene}
               cardContrast={cardContrast}
               // Keep the shared starfield filling the camera view through the
@@ -240,7 +248,7 @@ export default function Scene({
             {!isActFive && !isActSix && !actFourOwnsScene && <ShootingStars />}
           </group>
 
-          <group visible={showGlobe && !isActFive && !isActSix && !actFourOwnsScene}>
+          <group visible={showGlobe && showLegacyGlobe && !isActFive && !isActSix && !actFourOwnsScene}>
             <DeepSpaceGlobe scrollProgress={scrollProgress} globeOpacity={globeOpacity * exteriorStrength * (isInsideProjectCore || actFourExteriorActive ? 0 : 1)} />
           </group>
 
@@ -264,6 +272,7 @@ export default function Scene({
             <FloatingLaptop
               powerUpStage={powerUpStage}
               laptopOpacity={laptopOpacity}
+              boundaryOpacity={laptopBoundaryFade}
               scrollProgress={scrollProgress}
               wormholeValues={wormholeValues}
               wormholeActive={wormholeActive}
@@ -274,11 +283,11 @@ export default function Scene({
             <ActOneHoloFX
               scrollProgress={scrollProgress}
               powerUpStage={powerUpStage}
-              laptopOpacity={laptopOpacity}
+              laptopOpacity={laptopOpacity * laptopBoundaryFade}
             />
           </group>
 
-          <group visible={showFloor && !actFourOwnsScene && !isActFive && !isActSix}>
+          <group visible={showFloor && scrollProgress < 0.55 && !actFourOwnsScene && !isActFive && !isActSix}>
             <NeonGrid floorOpacity={floorOpacity} />
             <FloorRings />
           </group>

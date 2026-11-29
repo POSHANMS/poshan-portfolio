@@ -13,6 +13,7 @@ const SCREEN_MATERIAL_NAME = "Material.004";
 interface FloatingLaptopProps {
   powerUpStage?: string;
   laptopOpacity?: number;
+  boundaryOpacity?: number;
   scrollProgress?: number;
   wormholeValues?: WormholeValues;
   wormholeActive?: boolean;
@@ -41,6 +42,7 @@ function phase(progress: number, start: number, end: number) {
 export default function FloatingLaptop({
   powerUpStage = "complete",
   laptopOpacity = 1,
+  boundaryOpacity = 1,
   scrollProgress = 0,
   wormholeValues,
   wormholeActive = false,
@@ -52,6 +54,7 @@ export default function FloatingLaptop({
   const groupRef = useRef<THREE.Group>(null);
   const bobRef   = useRef<THREE.Group>(null);
   const kbLightRef = useRef<THREE.PointLight>(null);
+  const boundaryMaterialsRef = useRef<THREE.Material[]>([]);
   const mouse = useMousePosition(0.08);
 
   // ── Live terminal canvas texture refs & persistent animation state ────
@@ -150,6 +153,25 @@ export default function FloatingLaptop({
       mesh.material = chassisMaterial;
     });
   }, [scene, laptopScreenRef]);
+
+  useEffect(() => {
+    const materials = new Set<THREE.Material>();
+    scene.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const meshMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      meshMaterials.forEach((material) => {
+        material.transparent = true;
+        material.opacity = 1;
+        material.needsUpdate = true;
+        materials.add(material);
+      });
+    });
+    boundaryMaterialsRef.current = [...materials];
+    return () => {
+      boundaryMaterialsRef.current = [];
+    };
+  }, [scene]);
 
   // Create canvas + texture once
   useEffect(() => {
@@ -331,6 +353,9 @@ export default function FloatingLaptop({
   useFrame((state) => {
     const t = state.clock.getElapsedTime();
     const anim = animRef.current;
+    boundaryMaterialsRef.current.forEach((material) => {
+      material.opacity = boundaryOpacity;
+    });
 
     // Determine if stage has reached UI or complete
     const isStageReady =
@@ -441,7 +466,7 @@ export default function FloatingLaptop({
 
       if (kbLightRef.current) {
         const ambientRamp = Math.max(laptopOpacity, v.ambientTransition);
-        kbLightRef.current.intensity = (0.8 + 1.2 * ambientRamp) * v.laptopScale;
+        kbLightRef.current.intensity = (0.8 + 1.2 * ambientRamp) * v.laptopScale * boundaryOpacity;
         kbLightRef.current.distance = 3.5;
       }
 
@@ -509,7 +534,7 @@ export default function FloatingLaptop({
       const dist = Math.sqrt(dx * dx + dy * dy);
       const proximity = Math.exp(-dist * dist * 4.0);
 
-      kbLightRef.current.intensity = (1.35 + proximity * 2.5) * laptopOpacity;
+      kbLightRef.current.intensity = (1.35 + proximity * 2.5) * laptopOpacity * boundaryOpacity;
       kbLightRef.current.intensity += phase(scrollProgress, 0.09, 0.36) * 2.6;
       kbLightRef.current.distance = 2.5 + proximity * 2.0;
     }
@@ -519,8 +544,8 @@ export default function FloatingLaptop({
   const laptopX   = Math.max(0.8, width * 0.08);
 
   const effectiveOpacity = wormholeActive && wormholeValues
-    ? wormholeValues.laptopEmergence
-    : laptopOpacity;
+    ? wormholeValues.laptopEmergence * boundaryOpacity
+    : laptopOpacity * boundaryOpacity;
 
   return (
     <group

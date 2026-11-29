@@ -124,6 +124,7 @@ function seededRandom(seed: number) {
 
 export default function StarField({
   starsOpacity = 1,
+  fineStarsOnly = 0,
   showHeroStars = true,
   cardContrast = NO_CARD_CONTRAST,
   cameraFramed = false,
@@ -134,6 +135,7 @@ export default function StarField({
   blackHoleLensingStrength = 0,
 }: {
   starsOpacity?: number;
+  fineStarsOnly?: number;
   showHeroStars?: boolean;
   cardContrast?: CardContrastUniforms;
   cameraFramed?: boolean;
@@ -218,7 +220,7 @@ export default function StarField({
   const starMaterial = useMemo(() => {
     return new THREE.ShaderMaterial({
       uniforms: {
-        uTime: { value: 0 }, uOpacity: { value: 1.0 }, uWarp: { value: 0 }, uHandoff: { value: 0 },
+        uTime: { value: 0 }, uOpacity: { value: 1.0 }, uWarp: { value: 0 }, uHandoff: { value: 0 }, uFineStars: { value: 0 },
         uBackdropDepth: { value: 0 }, uHorizonMask: { value: 0 },
         uBlackHoleLensingStrength: { value: 0 },
         uHorizonCenter: { value: new THREE.Vector2(0.5, 0.5) }, uHorizonRadii: { value: new THREE.Vector2(0.08, 0.08) },
@@ -232,6 +234,7 @@ export default function StarField({
         varying vec2 vWarpDirection;
         uniform float uTime;
         uniform float uWarp;
+        uniform float uFineStars;
         uniform float uBackdropDepth;
         uniform float uBlackHoleLensingStrength;
         uniform vec2 uHorizonCenter;
@@ -264,7 +267,9 @@ export default function StarField({
           // mask and leak back into the photon rim.
           vScreenUv = sourceScreenUv;
           float authoredPointSize = aSize * (1.0 + uWarp * 3.5);
-          gl_PointSize = authoredPointSize;
+          // Large authored points read as defocused bokeh during the Act II
+          // handoff; keep the same star field but render only fine points there.
+          gl_PointSize = mix(authoredPointSize, min(authoredPointSize, 4.0), uFineStars);
         }
       `,
       fragmentShader: `
@@ -382,6 +387,7 @@ export default function StarField({
     const t = state.clock.getElapsedTime();
     starMaterial.uniforms.uTime.value = t;
     starMaterial.uniforms.uOpacity.value = starsOpacity;
+    starMaterial.uniforms.uFineStars.value = fineStarsOnly;
     starMaterial.uniforms.uWarp.value = warpProgress;
     starMaterial.uniforms.uHandoff.value = handoffProgress;
     starMaterial.uniforms.uBackdropDepth.value = backdropDepth ? 1 : 0;
