@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import type { ActFourPhase } from "@/types/actFour";
@@ -13,13 +13,9 @@ const WORMHOLE_RING_COUNT = 32;
 const WARP_NEEDLE_COUNT = 640;
 const WARP_IN_DURATION_SECONDS = ACT_FOUR_WARP_IN_DURATION_MS / 1000;
 const WARP_VAULT_CUTOVER_SECONDS = WARP_IN_DURATION_SECONDS * 0.755;
-const WARP_OUT_DURATION_SECONDS = 1.5;
-const WARP_OUT_VAULT_FADE_SECONDS = 0.45;
-const EJECTION_STREAK_COUNT = 72;
-const EJECTION_STREAK_SEGMENTS = 8;
-const EJECTION_GOLD = new THREE.Color("#FFBE45");
-const EJECTION_CHAMPAGNE = new THREE.Color("#FFF4D2");
-const EJECTION_CRIMSON = new THREE.Color("#E6192E");
+const WARP_OUT_DURATION_SECONDS = 1.45;
+const WARP_OUT_VAULT_FADE_START = 0.06;
+const WARP_OUT_VAULT_FADE_END = 0.34;
 function clamp(value: number, min = 0, max = 1) { return Math.max(min, Math.min(max, value)); }
 function smoothstep(edge0: number, edge1: number, value: number) {
   const t = clamp((value - edge0) / (edge1 - edge0));
@@ -396,108 +392,6 @@ function FlashInFrontOfCamera({ material, visible }: { material: React.RefObject
     vertexShader={`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`}
     fragmentShader={`uniform float uOpacity;uniform float uAspect;varying vec2 vUv;void main(){vec2 p=vec2((vUv.x-0.5)*2.0*uAspect,(vUv.y-0.5)*2.0);float r=length(p);float glow=exp(-r*r*3.8);float wide=exp(-r*r*1.15)*0.42;float edgeFade=1.0-smoothstep(0.0,1.0,r);vec3 champagne=vec3(1.00,0.96,0.84);vec3 moltenGold=vec3(1.00,0.62,0.12);vec3 color=mix(moltenGold,champagne,glow);float alpha=clamp(glow+wide,0.0,1.0)*edgeFade*uOpacity;gl_FragColor=vec4(color,alpha);}`}
   /></mesh>;
-}
-
-function EjectionWarp({ phase, exitProgressRef }: { phase: ActFourPhase; exitProgressRef: React.RefObject<number> }) {
-  const group = useRef<THREE.Group>(null);
-  const material = useRef<THREE.LineBasicMaterial>(null);
-  const seeds = useMemo(() => Array.from({ length: EJECTION_STREAK_COUNT }, (_, index) => ({
-    angle: seeded(index, 43) * Math.PI * 2,
-    radius: 0.46 + seeded(index, 47) * 0.46,
-    depth: 7 + seeded(index, 53) * 25,
-    curve: (seeded(index, 59) - 0.5) * 0.23,
-    phase: seeded(index, 67),
-  })), []);
-  const [geometry, setGeometry] = useState<THREE.BufferGeometry | null>(null);
-
-  useEffect(() => {
-    const vertexCount = EJECTION_STREAK_COUNT * EJECTION_STREAK_SEGMENTS * 2;
-    const positions = new Float32Array(vertexCount * 3);
-    const colors = new Float32Array(vertexCount * 3);
-    for (let streak = 0; streak < EJECTION_STREAK_COUNT; streak += 1) {
-      const seed = seeds[streak];
-      const color = seed.phase > 0.78 ? EJECTION_CHAMPAGNE : EJECTION_GOLD;
-      for (let vertex = 0; vertex < EJECTION_STREAK_SEGMENTS * 2; vertex += 1) {
-        const offset = (streak * EJECTION_STREAK_SEGMENTS * 2 + vertex) * 3;
-        const shimmer = vertex % 2 === 0 ? 0.92 : 0.62;
-        colors[offset] = Math.min(1, color.r * shimmer);
-        colors[offset + 1] = color.g * shimmer;
-        colors[offset + 2] = color.b * shimmer;
-      }
-    }
-    const resource = new THREE.BufferGeometry();
-    resource.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    resource.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    setGeometry(resource);
-    return () => resource.dispose();
-  }, [seeds]);
-
-  useFrame(({ camera, size, clock }) => {
-    const active = phase === "act4_warp_out";
-    const root = group.current;
-    const lineMaterial = material.current;
-    if (!root || !lineMaterial || !geometry) return;
-    root.visible = active;
-    if (!active) return;
-
-    const progress = clamp(exitProgressRef.current);
-    const fadeIn = smoothstep(0.08, 0.25, progress);
-    const fadeOut = 1 - smoothstep(0.86, 0.98, progress);
-    lineMaterial.opacity = fadeIn * fadeOut * 0.74;
-    root.position.copy(camera.position);
-    root.quaternion.copy(camera.quaternion);
-
-    const positions = geometry.getAttribute("position") as THREE.BufferAttribute;
-    const data = positions.array as Float32Array;
-    const colors = geometry.getAttribute("color") as THREE.BufferAttribute;
-    const colorData = colors.array as Float32Array;
-    const aspect = size.width / Math.max(1, size.height);
-    const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera instanceof THREE.PerspectiveCamera ? camera.fov : 45) * 0.5);
-    const redShift = smoothstep(0.25, 0.68, progress);
-    const emberLength = 1 - smoothstep(0.68, 0.98, progress) * 0.62;
-    for (let streak = 0; streak < EJECTION_STREAK_COUNT; streak += 1) {
-      const seed = seeds[streak];
-      for (let segment = 0; segment < EJECTION_STREAK_SEGMENTS; segment += 1) {
-        const startT = segment / EJECTION_STREAK_SEGMENTS;
-        const endT = (segment + 1) / EJECTION_STREAK_SEGMENTS;
-        const pair = (streak * EJECTION_STREAK_SEGMENTS + segment) * 6;
-        const startDepth = 4 + startT * seed.depth * emberLength;
-        const endDepth = 4 + endT * seed.depth * emberLength;
-        const drift = clock.elapsedTime * (0.22 + seed.phase * 0.18) + progress * 1.4;
-        const startAngle = seed.angle + drift + seed.curve * startT * startT;
-        const endAngle = seed.angle + drift + seed.curve * endT * endT;
-        // Radius stays outside the central 55% of the image, leaving the landing target clear.
-        const startRadius = Math.max(0.43, seed.radius + redShift * 0.12) * startDepth * halfHeight;
-        const endRadius = Math.max(0.43, seed.radius + redShift * 0.12) * endDepth * halfHeight;
-        data[pair] = Math.cos(startAngle) * startRadius * aspect;
-        data[pair + 1] = Math.sin(startAngle) * startRadius;
-        data[pair + 2] = -startDepth;
-        data[pair + 3] = Math.cos(endAngle) * endRadius * aspect;
-        data[pair + 4] = Math.sin(endAngle) * endRadius;
-        data[pair + 5] = -endDepth;
-        const sourceColor = seed.phase > 0.78 ? EJECTION_CHAMPAGNE : EJECTION_GOLD;
-        for (let endpoint = 0; endpoint < 2; endpoint += 1) {
-          const colorOffset = pair + endpoint * 3;
-          const highlight = endpoint === 0 ? 0.92 : 0.62;
-          colorData[colorOffset] = THREE.MathUtils.lerp(sourceColor.r, EJECTION_CRIMSON.r, redShift) * highlight;
-          colorData[colorOffset + 1] = THREE.MathUtils.lerp(sourceColor.g, EJECTION_CRIMSON.g, redShift) * highlight;
-          colorData[colorOffset + 2] = THREE.MathUtils.lerp(sourceColor.b, EJECTION_CRIMSON.b, redShift) * highlight;
-        }
-      }
-    }
-    positions.needsUpdate = true;
-    colors.needsUpdate = true;
-  });
-
-  return (
-    <group ref={group} visible={false} frustumCulled={false}>
-      {geometry && (
-        <lineSegments geometry={geometry} frustumCulled={false} renderOrder={40}>
-          <lineBasicMaterial ref={material} vertexColors transparent opacity={0} depthTest={false} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-        </lineSegments>
-      )}
-    </group>
-  );
 }
 
 const SEA_WIDTH = 180;
@@ -961,11 +855,11 @@ export default function ActFourWorld({ phase, projectIndex, warpCharge }: { phas
       const vault = vaultLayer.current;
       const isWarpingOut = phase === "act4_warp_out";
       const exitProgress = isWarpingOut ? clamp(age / WARP_OUT_DURATION_SECONDS) : 0;
-      const vaultOpacity = isWarpingOut ? 1 - smoothstep(0, WARP_OUT_VAULT_FADE_SECONDS, exitProgress) : 1;
+      const vaultOpacity = isWarpingOut ? 1 - smoothstep(WARP_OUT_VAULT_FADE_START, WARP_OUT_VAULT_FADE_END, exitProgress) : 1;
       vaultOpacityRef.current = vaultOpacity;
       vault.visible = (phase === "act4_warp_in" && age >= WARP_VAULT_CUTOVER_SECONDS)
         || phase === "act4_vault"
-        || (isWarpingOut && exitProgress < WARP_OUT_VAULT_FADE_SECONDS);
+        || (isWarpingOut && exitProgress < WARP_OUT_VAULT_FADE_END);
       for (let index = 0; index < vaultMaterials.current.length; index += 1) {
         const material = vaultMaterials.current[index];
         if (material instanceof THREE.ShaderMaterial && (material.uniforms.uVaultOpacity || material.uniforms.uExitOpacity)) {
@@ -1009,6 +903,5 @@ export default function ActFourWorld({ phase, projectIndex, warpCharge }: { phas
     <WarpStreamParticles phase={phase} warpCharge={warpCharge} /><WarpNeedles phase={phase} />
     <group ref={vaultLayer} visible={phase === "act4_vault" || phase === "act4_warp_out"} frustumCulled={false}><ObsidianSingularityInterior exitOpacityRef={vaultOpacityRef} shockwaveStartedAtRef={shockwaveStartedAtRef} projectIndex={projectIndex} /></group>
     <BreachFlash phase={phase} />
-    <EjectionWarp phase={phase} exitProgressRef={exitProgressRef} />
   </group>;
 }

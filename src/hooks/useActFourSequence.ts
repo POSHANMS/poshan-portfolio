@@ -18,7 +18,7 @@ const WHEEL_GESTURE_GAP_MS = 180;
 // Station 05 is also the vault exit. A longer idle window prevents the tail of
 // the 04 -> 05 trackpad gesture from being mistaken for a deliberate exit.
 const STATION_FIVE_GESTURE_GAP_MS = 1400;
-const EXIT_FLIGHT_MS = 1500;
+const EXIT_FLIGHT_MS = 1450;
 const ACT_FOUR_RETURN_TARGET = ACT_FIVE_TIMING.cameraStart;
 const TRANSITION_PHASES = new Set<ActFourPhase>(["act4_warp_in", "act4_vault", "act4_warp_out"]);
 
@@ -43,8 +43,7 @@ export function useActFourSequence(scrollProgress: number, warpCharge: MutableRe
   const [hasCompletedAct4Vault, setHasCompletedAct4Vault] = useState(false);
   const phaseRef = useRef<ActFourPhase>("act3");
   const warpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const exitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const exitStartedAt = useRef(0);
+  const exitFrame = useRef<number | null>(null);
   const actFiveHandoffPending = useRef(false);
   const lockedScrollY = useRef<number | null>(null);
   const projectIndexRef = useRef(0);
@@ -72,45 +71,56 @@ export function useActFourSequence(scrollProgress: number, warpCharge: MutableRe
     if (warpTimer.current) clearTimeout(warpTimer.current);
     warpTimer.current = null;
   }, []);
-  const clearExitTimer = useCallback(() => {
-    if (exitTimer.current) clearTimeout(exitTimer.current);
-    exitTimer.current = null;
+  const clearExitAnimation = useCallback(() => {
+    if (exitFrame.current !== null) cancelAnimationFrame(exitFrame.current);
+    exitFrame.current = null;
   }, []);
 
   const beginWarp = useCallback(() => {
     if (phaseRef.current !== "act4_exterior") return;
     clearWarpTimer();
-    clearExitTimer();
+    clearExitAnimation();
     projectIndexRef.current = 0;
     setProjectIndex(0);
     warpCharge.current = 0;
     lockedScrollY.current = window.scrollY;
     transitionTo("act4_warp_in");
     warpTimer.current = setTimeout(() => transitionTo("act4_vault"), ACT_FOUR_WARP_IN_DURATION_MS);
-  }, [clearExitTimer, clearWarpTimer, transitionTo, warpCharge]);
+  }, [clearExitAnimation, clearWarpTimer, transitionTo, warpCharge]);
 
   const exitProjectWorld = useCallback(() => {
     if (phaseRef.current !== "act4_vault") return;
-    clearExitTimer();
-    exitStartedAt.current = performance.now();
+    clearExitAnimation();
     broadcastExitProgress(0);
     transitionTo("act4_warp_out");
-    exitTimer.current = setTimeout(() => {
+    let elapsed = 0;
+    let lastTime = performance.now();
+    const advanceExit = (now: number) => {
+      const dt = Math.min(now - lastTime, 50);
+      lastTime = now;
+      elapsed = Math.min(EXIT_FLIGHT_MS, elapsed + Math.max(0, dt));
+      const progress = Math.min(1, elapsed / EXIT_FLIGHT_MS);
+      broadcastExitProgress(progress);
+      if (progress < 1) {
+        exitFrame.current = requestAnimationFrame(advanceExit);
+        return;
+      }
+      exitFrame.current = null;
       setHasCompletedAct4Vault(true);
-      broadcastExitProgress(1);
       projectIndexRef.current = 0;
       setProjectIndex(0);
       lockedScrollY.current = null;
       actFiveHandoffPending.current = true;
       // Land on Act V's first authored camera checkpoint at the exact end of
-      // the 1.5s return rig, then hand camera ownership over on the next frame.
+      // the 1.45s return rig, then hand camera ownership over on the next frame.
       window.dispatchEvent(new CustomEvent("act-four-scroll-lock", { detail: { locked: false } }));
       setTrackProgress(ACT_FOUR_RETURN_TARGET);
       requestAnimationFrame(() => {
         transitionTo("act5");
       });
-    }, EXIT_FLIGHT_MS);
-  }, [clearExitTimer, transitionTo]);
+    };
+    exitFrame.current = requestAnimationFrame(advanceExit);
+  }, [clearExitAnimation, transitionTo]);
 
   useEffect(() => {
     if (!TRANSITION_PHASES.has(phase)) {
@@ -143,21 +153,11 @@ export function useActFourSequence(scrollProgress: number, warpCharge: MutableRe
 
   useEffect(() => () => {
     clearWarpTimer();
-    clearExitTimer();
-  }, [clearExitTimer, clearWarpTimer]);
+    clearExitAnimation();
+  }, [clearExitAnimation, clearWarpTimer]);
 
   useEffect(() => {
-    if (phase !== "act4_warp_out") {
-      broadcastExitProgress(0);
-      return;
-    }
-    const updateProgress = () => {
-      const progress = Math.min(1, (performance.now() - exitStartedAt.current) / EXIT_FLIGHT_MS);
-      broadcastExitProgress(progress);
-    };
-    updateProgress();
-    const timer = setInterval(updateProgress, 16);
-    return () => clearInterval(timer);
+    if (phase !== "act4_warp_out") broadcastExitProgress(0);
   }, [phase]);
 
   useEffect(() => {

@@ -156,11 +156,11 @@ export default function Scene({
   const exteriorStrength = 1 - skillVaultStrength;
   // Act V is a true location change: retain the stars, but leave the physical desk-world behind.
   const isExitingActFour = actFourPhase === "act4_warp_out";
-  const actFiveReveal = isExitingActFour ? smoothstep(0.52, 0.96, actFourExitProgress) : 0;
+  const actFiveReveal = isExitingActFour ? smoothstep(0.26, 0.65, actFourExitProgress) : 0;
   const actFiveSceneProgress = isExitingActFour
     ? THREE.MathUtils.lerp(ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.cameraStart, actFiveReveal)
     : scrollProgress;
-  const actFivePresentationPhase = isExitingActFour && actFourExitProgress >= 0.52 ? "act5" : actFourPhase;
+  const actFivePresentationPhase = isExitingActFour && actFourExitProgress >= 0.26 ? "act5" : actFourPhase;
   const actFiveStrength = smoothstep(ACT_FIVE_TIMING.revealInStart, ACT_FIVE_TIMING.revealInEnd, actFiveSceneProgress)
     * (1 - smoothstep(ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit, actFiveSceneProgress));
   const actFourOwnsScene = actFourPhase === "act4_exterior" || actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
@@ -180,7 +180,7 @@ export default function Scene({
   const isActSix = actFourPhase === "act6" && actSixStrength > 0.001;
   const isInsideProjectCore = actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
   const showActFourStarfield = actFourPhase === "act4_exterior";
-  const showExitStars = isExitingActFour && actFourExitProgress >= 0.52;
+  const showExitStars = isExitingActFour;
 
   return (
     <div className="fixed inset-0 z-0 h-full w-full" style={{ background: "#000000" }}>
@@ -218,10 +218,12 @@ export default function Scene({
 
         <Suspense fallback={null}>
           {/* Warp owns the starfield during transit so the streaks read as speed, not background noise. */}
-          <group visible={showStars && ((!actFourOwnsScene && !isInsideProjectCore) || showActFourStarfield || showExitStars)}>
+          <group visible={(showStars || showExitStars) && ((!actFourOwnsScene && !isInsideProjectCore) || showActFourStarfield || showExitStars)}>
             {!isActFive && !isActSix && !actFourOwnsScene && <NebulaBackground />}
             <StarField
-              starsOpacity={starsOpacity * (showExitStars ? actFiveReveal : isActFive || showActFourStarfield ? 1 : 0.24 + exteriorStrength * 0.76)}
+              starsOpacity={showExitStars
+                ? Math.max(starsOpacity, 0.24) * (0.24 + actFiveReveal * 0.76)
+                : starsOpacity * (isActFive || showActFourStarfield ? 1 : 0.24 + exteriorStrength * 0.76)}
               showHeroStars={!isActFive && !isActSix && !actFourOwnsScene}
               cardContrast={cardContrast}
               // Keep the shared starfield filling the camera view through the
@@ -285,6 +287,9 @@ export default function Scene({
             scrollProgress={actFiveSceneProgress}
             actFourPhase={actFivePresentationPhase}
             cardContrast={cardContrast}
+            prewarm={actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || isExitingActFour}
+            exitTransition={isExitingActFour}
+            exitTransitionProgress={actFourExitProgress}
             particleCount={deviceTier === "mobile" ? 4_200 : deviceTier === "tablet" ? 8_600 : 14_500}
           />
           <group visible={isActSix && !actFourExteriorActive}><ActSixWorld scrollProgress={scrollProgress} deviceTier={deviceTier} /></group>

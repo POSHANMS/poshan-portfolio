@@ -631,45 +631,52 @@ export function CinematicCamera({
       authoredActFiveRoll = 0;
     } else if (actFourPhase === "act4_warp_out") {
       const flight = THREE.MathUtils.clamp(actFourExitProgress, 0, 1);
-      const pullback = THREE.MathUtils.clamp(flight / 0.16, 0, 1);
+      const pullback = THREE.MathUtils.clamp(flight / 0.15, 0, 1);
       const pullbackEase = pullback * pullback * (3 - 2 * pullback);
-      if (flight <= 0.16) {
+      if (flight <= 0.15) {
         desiredPosition.lerpVectors(exitStartPosition.current, exitPullbackPosition.current, pullbackEase);
-        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, pullbackEase * 0.08);
-      } else if (flight <= 0.64) {
-        const arcT = (flight - 0.16) / 0.48;
+        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, pullbackEase * 0.04);
+      } else if (flight <= 0.56) {
+        const arcT = (flight - 0.15) / 0.41;
         cubicBezier(exitPullbackPosition.current, exitControlOne.current, exitControlTwo.current, exitMidPosition.current, arcT, desiredPosition);
-        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, THREE.MathUtils.smoothstep(arcT, 0, 1) * 0.82);
+        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, THREE.MathUtils.smoothstep(arcT, 0, 1) * 0.78);
       } else {
-        const settle = (flight - 0.64) / 0.36;
-        const settleEase = 1 - Math.pow(1 - settle, 4);
+        const settle = (flight - 0.56) / 0.44;
+        const settleEase = 1 - Math.pow(1 - settle, 4.5);
         desiredPosition.lerpVectors(exitMidPosition.current, exitEndPosition.current, settleEase);
-        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, THREE.MathUtils.lerp(0.82, 1, settleEase));
+        desiredLookAt.lerpVectors(exitStartTarget.current, exitEndTarget.current, THREE.MathUtils.lerp(0.78, 1, settleEase));
       }
-      const settle = THREE.MathUtils.clamp((flight - 0.64) / 0.36, 0, 1);
-      const slowLanding = 1 - Math.pow(1 - settle, 4);
-      const spinProgress = flight <= 0.64
-        ? 0.82 * THREE.MathUtils.smoothstep(flight, 0.16, 0.64)
-        : 0.82 + 0.18 * slowLanding;
+      const settle = THREE.MathUtils.clamp((flight - 0.56) / 0.44, 0, 1);
+      const slowLanding = 1 - Math.pow(1 - settle, 4.5);
+      const whipT = THREE.MathUtils.clamp((flight - 0.15) / 0.41, 0, 1);
+      const spinProgress = flight < 0.15
+        ? 0
+        : flight <= 0.56
+          // Asymmetric quartic ramp: its peak angular velocity lands near p=.38.
+          ? 0.78 * whipT * whipT * (2.24765 - 0.4953 * whipT - 0.75235 * whipT * whipT)
+          : 0.78 + 0.22 * slowLanding;
       exitYawQuaternion.current.setFromAxisAngle(exitWorldUp.current, Math.PI * spinProgress).multiply(exitStartQuaternion.current);
-      if (flight <= 0.64) exitQuaternion.current.copy(exitYawQuaternion.current);
+      if (flight <= 0.56) exitQuaternion.current.copy(exitYawQuaternion.current);
       else {
         exitCorrectionBlendQuaternion.current.identity().slerp(exitCorrectionQuaternion.current, slowLanding);
         exitQuaternion.current.copy(exitCorrectionBlendQuaternion.current).multiply(exitYawQuaternion.current);
       }
-      const bankDegrees = flight < 0.16
-        ? THREE.MathUtils.lerp(0, -3.5, pullbackEase)
-        : flight < 0.42
-          ? THREE.MathUtils.lerp(-3.5, 22, (flight - 0.16) / 0.26)
-        : flight < 0.64 ? 22 : 22 * (1 - Math.pow((flight - 0.64) / 0.36, 4));
+      const bankDegrees = flight < 0.15
+        ? THREE.MathUtils.lerp(0, -4.5, pullbackEase)
+        : flight < 0.38
+          ? THREE.MathUtils.lerp(-4.5, 26, THREE.MathUtils.smoothstep(flight, 0.15, 0.38))
+          : flight <= 0.56
+            ? 26
+            : 26 * (1 - slowLanding);
       exitBankQuaternion.current.setFromAxisAngle(exitBankAxis.current, THREE.MathUtils.degToRad(bankDegrees));
       exitQuaternion.current.multiply(exitBankQuaternion.current);
-      desiredFov = flight < 0.16
-        ? THREE.MathUtils.lerp(exitStartFov.current, exitStartFov.current - 2.5, pullbackEase)
-        : flight < 0.42
-          ? THREE.MathUtils.lerp(exitStartFov.current - 2.5, exitStartFov.current + 12, (flight - 0.16) / 0.26)
-          : flight < 0.64 ? exitStartFov.current + 12
-            : THREE.MathUtils.lerp(exitStartFov.current + 12, 51.5, 1 - Math.pow(1 - (flight - 0.64) / 0.36, 4));
+      desiredFov = flight < 0.15
+        ? THREE.MathUtils.lerp(exitStartFov.current, exitStartFov.current - 3, pullbackEase)
+        : flight < 0.38
+          ? THREE.MathUtils.lerp(exitStartFov.current - 3, exitStartFov.current + 16, THREE.MathUtils.smoothstep(flight, 0.15, 0.38))
+          : flight <= 0.56
+            ? exitStartFov.current + 16
+            : THREE.MathUtils.lerp(exitStartFov.current + 16, 51.5, slowLanding);
       exitQuaternionActive = true;
       authoredActFiveRoll = 0;
     }
