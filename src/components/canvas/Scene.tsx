@@ -34,7 +34,7 @@ function smoothstep(edge0: number, edge1: number, value: number) {
   return t * t * (3 - 2 * t);
 }
 
-const ACT_THREE_EXIT_START = 0.74;
+const ACT_THREE_EXIT_START = 0.76;
 const ACT_THREE_EXIT_END = 0.825;
 
 interface SceneProps {

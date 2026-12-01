@@ -41,12 +41,13 @@ interface CubeVisual {
   target: THREE.Vector3;
   stagePosition: THREE.Vector3;
   rotationVelocity: THREE.Vector3;
-  lastActive: boolean;
   expansion: number;
   focusScale: number;
   spinAngle: number;
-  spinVelocity: number;
+  spinStartAngle: number;
   spinTarget: number;
+  spinElapsed: number;
+  spinDuration: number;
   outgoingSpinPending: boolean;
   transitionFrom: THREE.Vector3;
   arcUp: THREE.Vector3;
@@ -54,6 +55,8 @@ interface CubeVisual {
   lastSlot: number;
   transitionElapsed: number;
   transitionDelay: number;
+  entryProgress: number;
+  settleProgress: number;
   exitStarted: boolean;
   exitAngle: number;
   exitRadius: number;
@@ -75,6 +78,7 @@ interface ProjectionScratch {
 
 interface StageDecor {
   aura: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  emitterRing: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   color: THREE.Color;
   targetColor: THREE.Color;
   switchPulse: number;
@@ -95,10 +99,14 @@ const SHOWCASE_LAYOUT = [
   { x: 56, y: 64, depth: 10.2, diameter: 0.058 },
 ] as const;
 
+const ACT_THREE_ENTRY_START = 0.548;
+const ACT_THREE_ENTRY_END = 0.605;
 const ACT_THREE_START = 0.55;
-const ACT_THREE_FADE_IN_END = 0.595;
-const ACT_THREE_STEP_END = 0.74;
+const ACT_THREE_FADE_IN_END = ACT_THREE_ENTRY_START + (ACT_THREE_ENTRY_END - ACT_THREE_ENTRY_START) * 0.45;
+const ACT_THREE_STEP_END = 0.76;
 const ACT_THREE_EXIT_END = 0.825;
+const ACT_THREE_STATION_DEADBAND = 0.008;
+const ACT_THREE_SWAP_DURATION = 1.0;
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value));
@@ -109,8 +117,28 @@ function smoothstep(edge0: number, edge1: number, value: number) {
   return t * t * (3 - 2 * t);
 }
 
-function stepForScroll(progress: number) {
-  return Math.min(3, Math.floor(clamp01((progress - ACT_THREE_START) / (ACT_THREE_STEP_END - ACT_THREE_START)) * 4));
+function quinticEaseOut(value: number) {
+  const t = clamp01(value);
+  return 1 - Math.pow(1 - t, 5);
+}
+
+function normalizeAngle(angle: number) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
+function resolveStationStep(progress: number, currentStep: number) {
+  const stationWidth = (ACT_THREE_STEP_END - ACT_THREE_START) / 4;
+  let step = currentStep;
+  while (step < 3 && progress >= ACT_THREE_START + stationWidth * (step + 1) + ACT_THREE_STATION_DEADBAND) step += 1;
+  while (step > 0 && progress <= ACT_THREE_START + stationWidth * step - ACT_THREE_STATION_DEADBAND) step -= 1;
+  return step;
+}
+
+function startSpin(visual: CubeVisual, amount: number) {
+  visual.spinStartAngle = visual.spinAngle;
+  visual.spinTarget = visual.spinAngle + amount;
+  visual.spinElapsed = 0;
+  visual.spinDuration = ACT_THREE_SWAP_DURATION;
 }
 
 function createBrushedTexture() {
@@ -298,7 +326,7 @@ function makeCavityMaterial(accent: string, shadow: string) {
 
 function stageOpacity(progress: number) {
   const ambientOpacity = 1 - smoothstep(0.16, 0.2, progress);
-  const actThreeOpacity = smoothstep(ACT_THREE_START, ACT_THREE_FADE_IN_END, progress);
+  const actThreeOpacity = smoothstep(ACT_THREE_ENTRY_START, ACT_THREE_FADE_IN_END, progress);
   return Math.max(ambientOpacity, actThreeOpacity);
 }
 
@@ -320,11 +348,14 @@ export default function ObsidianSkillCubes({
   const projectionScratch = useRef<ProjectionScratch | null>(null);
   const stageDecor = useRef<StageDecor | null>(null);
   const pointerRef = useRef({ x: 0, y: 0 });
+  const simTimeRef = useRef(0);
+  const suppressSwapSpinUntil = useRef(0);
   const selectedRole = useRef<CubeRole | null>(null);
   const hoveredRole = useRef<CubeRole | null>(null);
   const lastScrollStep = useRef(-1);
   const overrideScrollStep = useRef(-1);
   const currentScrollStep = useRef(0);
+  const previousFocusIndex = useRef(-1);
   const actThreeArrivalStarted = useRef(false);
   const renderer = useThree((state) => state.gl);
 
@@ -342,6 +373,22 @@ export default function ObsidianSkillCubes({
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerleave", onPointerLeave);
+    };
+  }, []);
+
+  useEffect(() => {
+    const clearResumeMomentum = () => {
+      if (document.hidden) return;
+      suppressSwapSpinUntil.current = simTimeRef.current + 0.35;
+      for (const visual of visuals.current) {
+        visual.rotationVelocity.set(0, 0, 0);
+      }
+    };
+    document.addEventListener("visibilitychange", clearResumeMomentum);
+    window.addEventListener("focus", clearResumeMomentum);
+    return () => {
+      document.removeEventListener("visibilitychange", clearResumeMomentum);
+      window.removeEventListener("focus", clearResumeMomentum);
     };
   }, []);
 
@@ -485,10 +532,55 @@ export default function ObsidianSkillCubes({
     geometries.add(auraGeometry);
     materials.add(auraMaterial);
 
+    const emitterRingMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(CUBES[0].accent) },
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+      },
+      vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uTime;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          float radius = length((vUv - 0.5) * 2.0) * 0.5;
+          float pulse = 1.0 + sin(uTime * 0.82) * 0.06;
+          float core = exp(-pow((radius - 0.278) / 0.006, 2.0));
+          float hotLine = exp(-pow((radius - 0.278) / 0.0022, 2.0));
+          float mist = exp(-pow((radius - 0.29) / 0.075, 2.0)) * (1.0 - smoothstep(0.40, 0.48, radius));
+          vec3 ringColor = mix(uColor, vec3(1.0), 0.35);
+          float energy = (core * 0.42 + hotLine * 0.18 + mist * 0.11) * pulse * uOpacity;
+          gl_FragColor = vec4(ringColor, energy);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      toneMapped: true,
+    });
+    const emitterRingGeometry = new THREE.PlaneGeometry(1, 1);
+    const emitterRing = new THREE.Mesh(emitterRingGeometry, emitterRingMaterial);
+    emitterRing.rotation.x = -Math.PI / 2 + 0.14;
+    emitterRing.visible = false;
+    emitterRing.raycast = () => {};
+    emitterRing.castShadow = false;
+    emitterRing.receiveShadow = false;
+    emitterRing.renderOrder = -1;
+    geometries.add(emitterRingGeometry);
+    materials.add(emitterRingMaterial);
+
     const decorRoot = mountedWrappers[0]?.parent;
     decorRoot?.add(aura);
+    decorRoot?.add(emitterRing);
     stageDecor.current = {
       aura,
+      emitterRing,
       color: new THREE.Color(CUBES[0].accent),
       targetColor: new THREE.Color(CUBES[0].accent),
       switchPulse: 0,
@@ -635,12 +727,13 @@ export default function ObsidianSkillCubes({
         target: new THREE.Vector3(),
         stagePosition: new THREE.Vector3(),
         rotationVelocity: new THREE.Vector3(),
-        lastActive: false,
         expansion: 0,
         focusScale: config.scale,
         spinAngle: 0,
-        spinVelocity: 0,
+        spinStartAngle: 0,
         spinTarget: 0,
+        spinElapsed: 0,
+        spinDuration: 0,
         outgoingSpinPending: false,
         transitionFrom: new THREE.Vector3(),
         arcUp: new THREE.Vector3(),
@@ -648,6 +741,8 @@ export default function ObsidianSkillCubes({
         lastSlot: -1,
         transitionElapsed: 0,
         transitionDelay: index * 0.052,
+        entryProgress: 0,
+        settleProgress: 0,
         exitStarted: false,
         exitAngle: 0,
         exitRadius: 0,
@@ -695,6 +790,7 @@ export default function ObsidianSkillCubes({
       });
       lightRig.removeFromParent();
       aura.removeFromParent();
+      emitterRing.removeFromParent();
       pmremGenerator.dispose();
       studioTarget.dispose();
       studioScene.clear();
@@ -719,11 +815,27 @@ export default function ObsidianSkillCubes({
         visual.expansion = 0;
       });
     }
-  }, [mode]);
+    previousFocusIndex.current = -1;
+    for (const visual of visuals.current) {
+      const revolutions = Math.trunc(visual.spinAngle / (Math.PI * 2)) * Math.PI * 2;
+      visual.spinAngle -= revolutions;
+      visual.spinStartAngle -= revolutions;
+      visual.spinTarget -= revolutions;
+      visual.turntable.rotation.set(
+        normalizeAngle(visual.turntable.rotation.x),
+        normalizeAngle(visual.turntable.rotation.y),
+        normalizeAngle(visual.turntable.rotation.z),
+      );
+      visual.rotationVelocity.set(0, 0, 0);
+    }
+  }, [mode, actFourPhase]);
 
   useFrame((state, delta) => {
-    const t = state.clock.elapsedTime;
-    const step = stepForScroll(scrollProgress);
+    if (document.hidden) return;
+    const dt = Math.min(Math.max(delta, 0), 0.033);
+    simTimeRef.current += dt;
+    const t = simTimeRef.current;
+    const step = resolveStationStep(scrollProgress, currentScrollStep.current);
     currentScrollStep.current = step;
     if (lastScrollStep.current !== step) {
       if (lastScrollStep.current >= 0 && overrideScrollStep.current !== step) selectedRole.current = null;
@@ -731,7 +843,8 @@ export default function ObsidianSkillCubes({
       lastScrollStep.current = step;
     }
 
-    const stageBlend = smoothstep(ACT_THREE_START, ACT_THREE_FADE_IN_END, scrollProgress);
+    const entryRaw = clamp01((scrollProgress - ACT_THREE_ENTRY_START) / (ACT_THREE_ENTRY_END - ACT_THREE_ENTRY_START));
+    const stageBlend = quinticEaseOut(entryRaw);
     const exitT = clamp01((scrollProgress - ACT_THREE_STEP_END) / (ACT_THREE_EXIT_END - ACT_THREE_STEP_END));
     const collapse = smoothstep(0.1, 1, exitT);
     const exitFade = 1 - smoothstep(0.72, 1, exitT);
@@ -749,6 +862,14 @@ export default function ObsidianSkillCubes({
         }
       }
     }
+    if (focusIndex !== previousFocusIndex.current) {
+      const previousIndex = previousFocusIndex.current;
+      if (previousIndex >= 0 && focusIndex >= 0 && activePhase && !document.hidden && t >= suppressSwapSpinUntil.current) {
+        visuals.current[previousIndex].outgoingSpinPending = true;
+        startSpin(visuals.current[focusIndex], Math.PI * 2);
+      }
+      previousFocusIndex.current = focusIndex;
+    }
     const scratch = projectionScratch.current;
     const camera = state.camera;
     const decor = stageDecor.current;
@@ -756,8 +877,8 @@ export default function ObsidianSkillCubes({
     if (scratch) {
       const pointerX = activePhase ? pointerRef.current.x : 0;
       const pointerY = activePhase ? pointerRef.current.y : 0;
-      scratch.pointerX = THREE.MathUtils.damp(scratch.pointerX, pointerX, 7.5, delta);
-      scratch.pointerY = THREE.MathUtils.damp(scratch.pointerY, pointerY, 7.5, delta);
+      scratch.pointerX = THREE.MathUtils.damp(scratch.pointerX, pointerX, 2.7, dt);
+      scratch.pointerY = THREE.MathUtils.damp(scratch.pointerY, pointerY, 2.7, dt);
     }
 
     if (scratch) {
@@ -780,8 +901,8 @@ export default function ObsidianSkillCubes({
       actThreeArrivalStarted.current = true;
       for (let index = 0; index < visuals.current.length; index += 1) {
         const visual = visuals.current[index];
-        visual.spinTarget = visual.spinAngle + Math.PI * 2;
-        visual.lastActive = CUBES[index].role === focusRole;
+        visual.outgoingSpinPending = false;
+        startSpin(visual, index === 0 ? Math.PI * 2 : Math.PI * (0.75 + index * 0.05));
       }
     } else if (stageBlend <= 0.001 || mode === "ambient") {
       actThreeArrivalStarted.current = false;
@@ -820,6 +941,8 @@ export default function ObsidianSkillCubes({
           .addScaledVector(scratch.cameraRight, ndcX * viewWidth * 0.5)
           .addScaledVector(scratch.cameraUp, ndcY * viewHeight * 0.5);
       }
+      const entryDelay = index * 0.04;
+      visual.entryProgress = quinticEaseOut(clamp01((entryRaw - entryDelay) / (1 - entryDelay)));
 
       if (slot !== visual.lastSlot) {
         if (visual.lastSlot < 0) {
@@ -843,25 +966,36 @@ export default function ObsidianSkillCubes({
         visual.lastSlot = slot;
         if (decor && decor.lastFocusIndex !== focusIndex) decor.switchPulse = 1;
       }
-      visual.transitionElapsed += delta;
+      visual.transitionElapsed += dt;
       const pathProgress = clamp01((visual.transitionElapsed - visual.transitionDelay) / 0.72);
       const pathEase = smoothstep(0, 1, pathProgress);
-      visual.target.lerpVectors(visual.orbit, visual.stagePosition, stageBlend);
+      visual.settleProgress = visual.lastSlot >= 0 && visual.transitionElapsed < 0.72 + visual.transitionDelay
+        ? pathEase
+        : visual.entryProgress;
+      if (mode === "ambient") {
+        visual.target.copy(visual.orbit);
+      } else if (stageBlend < 1 && scratch) {
+        const flankSide = index % 2 === 0 ? -1 : 1;
+        const verticalSide = index < 2 ? 1 : -1;
+        scratch.exitCenter.copy(visual.stagePosition)
+          .addScaledVector(scratch.cameraRight, flankSide * viewWidth * 0.54)
+          .addScaledVector(scratch.cameraUp, verticalSide * viewHeight * 0.12)
+          .addScaledVector(scratch.cameraForward, 2.1 + index * 0.16);
+        visual.target.lerpVectors(scratch.exitCenter, visual.stagePosition, visual.entryProgress);
+        const entryArc = Math.sin(Math.PI * visual.entryProgress);
+        visual.target.addScaledVector(scratch.cameraUp, entryArc * 0.18 * verticalSide);
+        visual.target.addScaledVector(scratch.cameraForward, entryArc * 0.35);
+      } else {
+        visual.target.copy(visual.stagePosition);
+      }
       if (visual.transitionElapsed < 0.72 + visual.transitionDelay && visual.lastSlot >= 0 && stageBlend > 0.92) {
         visual.target.lerpVectors(visual.transitionFrom, visual.stagePosition, pathEase);
         const sling = Math.sin(Math.PI * pathEase);
         visual.target.addScaledVector(visual.arcUp, sling * (index % 2 === 0 ? 0.34 : -0.34));
         visual.target.addScaledVector(visual.arcDepth, sling * 0.19);
-      } else if (scratch && stageBlend > 0 && stageBlend < 1) {
-        visual.target.addScaledVector(scratch.cameraUp, -0.72 * (1 - stageBlend) + Math.sin(Math.PI * stageBlend) * 0.16);
       }
 
       const active = activePhase && config.role === focusRole;
-      if (active && !visual.lastActive) visual.spinTarget = visual.spinAngle + Math.PI * 2;
-      if (!active && visual.lastActive) {
-        visual.spinTarget = visual.spinAngle;
-        visual.outgoingSpinPending = true;
-      }
 
       const depthParallax = Math.max(0, slot) / 3;
       if (scratch && activePhase) {
@@ -894,11 +1028,11 @@ export default function ObsidianSkillCubes({
           .addScaledVector(scratch.cameraForward, Math.sin(collapse * Math.PI) * 0.34);
       }
       if (active && scratch && exitT < 0.15) visual.target.addScaledVector(scratch.cameraUp, scratch.pointerY * 0.018 + Math.sin(t * 0.8) * 0.009);
-      const positionBlend = 1 - Math.exp(-8 * delta);
+      const positionBlend = 1 - Math.exp(-8 * dt);
       visual.wrapper.position.lerp(visual.target, positionBlend);
 
       const targetScale = activePhase ? (layout.diameter * viewWidth) / 1.06 : config.scale;
-      visual.focusScale = THREE.MathUtils.damp(visual.focusScale, targetScale, 8, delta);
+      visual.focusScale = THREE.MathUtils.damp(visual.focusScale, targetScale, 8, dt);
       const scaleBlend = THREE.MathUtils.lerp(config.scale, visual.focusScale, stageBlend);
       visual.wrapper.scale.setScalar(scaleBlend * THREE.MathUtils.lerp(1, 0.12, collapse) * visibleOpacity);
 
@@ -906,20 +1040,28 @@ export default function ObsidianSkillCubes({
       const pointerX = activePhase && scratch ? scratch.pointerX : 0;
       const pointerY = activePhase && scratch ? scratch.pointerY : 0;
       const heroPitch = active
-        ? 0.14 + Math.sin(t * 0.72) * 0.012 + pointerY * 0.20
+        ? THREE.MathUtils.clamp(-pointerY * 0.10 + Math.sin(t * 0.72) * 0.006, -0.10, 0.10)
         : -pointerY * 0.08 * (0.5 + depthParallax * 0.5);
-      const heroRoll = active ? Math.sin(t * 0.58) * 0.018 : 0;
-      visual.rotationVelocity.x += (heroPitch - visual.turntable.rotation.x) * spring * delta - visual.rotationVelocity.x * (active ? 5.2 : 2.8) * delta;
-      visual.rotationVelocity.z += (heroRoll - visual.turntable.rotation.z) * spring * delta - visual.rotationVelocity.z * (active ? 5.2 : 2.8) * delta;
-      visual.turntable.rotation.x += visual.rotationVelocity.x * delta + (active ? 0 : config.selfRot[0]);
-      visual.turntable.rotation.z += visual.rotationVelocity.z * delta + (active ? 0 : config.selfRot[2]);
-      const spinAcceleration = (visual.spinTarget - visual.spinAngle) * 34 - visual.spinVelocity * 11;
-      visual.spinVelocity += spinAcceleration * delta;
-      visual.spinAngle += visual.spinVelocity * delta;
-      if (Math.abs(visual.spinTarget - visual.spinAngle) < 0.006 && Math.abs(visual.spinVelocity) < 0.035) {
+      const entryBank = (index % 2 === 0 ? -1 : 1) * 0.06 * (1 - visual.entryProgress);
+      const heroRoll = (active ? Math.sin(t * 0.58) * 0.012 : 0) + entryBank;
+      visual.rotationVelocity.x += (heroPitch - visual.turntable.rotation.x) * spring * dt - visual.rotationVelocity.x * (active ? 5.2 : 2.8) * dt;
+      visual.rotationVelocity.z += (heroRoll - visual.turntable.rotation.z) * spring * dt - visual.rotationVelocity.z * (active ? 5.2 : 2.8) * dt;
+      visual.turntable.rotation.x = normalizeAngle(visual.turntable.rotation.x + visual.rotationVelocity.x * dt + (active ? 0 : config.selfRot[0] * dt * 60));
+      visual.turntable.rotation.z = normalizeAngle(visual.turntable.rotation.z + visual.rotationVelocity.z * dt + (active ? 0 : config.selfRot[2] * dt * 60));
+      if (visual.spinDuration > 0) {
+        visual.spinElapsed = Math.min(visual.spinDuration, visual.spinElapsed + dt);
+        const spinProgress = visual.spinElapsed / visual.spinDuration;
+        visual.spinAngle = THREE.MathUtils.lerp(visual.spinStartAngle, visual.spinTarget, quinticEaseOut(spinProgress));
+      }
+      if (visual.spinDuration > 0 && visual.spinElapsed >= visual.spinDuration) {
         visual.spinAngle = 0;
+        visual.spinStartAngle = 0;
         visual.spinTarget = 0;
-        visual.spinVelocity = 0;
+        visual.spinElapsed = 0;
+        visual.spinDuration = 0;
+        visual.turntable.rotation.x = normalizeAngle(visual.turntable.rotation.x);
+        visual.turntable.rotation.y = normalizeAngle(visual.turntable.rotation.y);
+        visual.turntable.rotation.z = normalizeAngle(visual.turntable.rotation.z);
       }
       const backgroundCounterTilt = active ? 0 : -pointerX * 0.112 * (0.5 + depthParallax * 0.5);
       let cameraFacingYaw = config.selfRot[1];
@@ -931,11 +1073,12 @@ export default function ObsidianSkillCubes({
         );
         cameraFacingYaw = Math.atan2(scratch.facingDirection.x, scratch.facingDirection.z);
       }
-      visual.turntable.rotation.y = visual.spinAngle + (active ? cameraFacingYaw + 0.38 + pointerX * 0.28 + Math.sin(t * 0.52) * 0.018 : config.selfRot[1] + backgroundCounterTilt + collapse * Math.PI * 3);
-      const expansion = active && exitT < 0.1 ? 0.08 : 0;
-      visual.expansion = THREE.MathUtils.damp(visual.expansion, expansion, 8, delta);
+      const heroYaw = THREE.MathUtils.clamp(pointerX * 0.14, -0.14, 0.14);
+      visual.turntable.rotation.y = normalizeAngle(visual.spinAngle + (active ? cameraFacingYaw + 0.38 + heroYaw + Math.sin(t * 0.52) * 0.018 : config.selfRot[1] + backgroundCounterTilt + collapse * Math.PI * 3));
+      const expansion = active && exitT < 0.1 ? 0.08 * smoothstep(0.52, 0.96, visual.settleProgress) : 0;
+      visual.expansion = THREE.MathUtils.damp(visual.expansion, expansion, 8, dt);
       if (visual.outgoingSpinPending && visual.expansion < 0.012) {
-        visual.spinTarget = visual.spinAngle - Math.PI * 2;
+        startSpin(visual, -Math.PI * 2);
         visual.outgoingSpinPending = false;
       }
       for (let clampIndex = 0; clampIndex < visual.clamps.length; clampIndex += 1) {
@@ -961,7 +1104,6 @@ export default function ObsidianSkillCubes({
       const accent = visual.cavityMaterial.uniforms.uAccent.value as THREE.Color;
       accent.copy(visual.baseAccent).lerp(visual.goldColor, collapse * 0.72);
       visual.iconMaterial.opacity = visual.iconReady ? visibleOpacity * dimFactor : 0;
-      visual.lastActive = active;
     }
 
     if (decor && scratch) {
@@ -975,7 +1117,7 @@ export default function ObsidianSkillCubes({
       if (hero) {
         const breathing = 0.92 + Math.sin(t * 0.7) * 0.08;
         const auraOpacity = activePhase ? Math.min(0.16, 0.14 * stageBlend * exitFade * (1 - collapse) * breathing) : 0;
-        decor.color.lerp(decor.targetColor, 1 - Math.exp(-5.5 * delta));
+        decor.color.lerp(decor.targetColor, 1 - Math.exp(-5.5 * dt));
         decor.aura.material.uniforms.uColor.value.copy(decor.color);
         decor.aura.material.uniforms.uOpacity.value = auraOpacity;
         // Cube bounds stay inside a radius below 1.0x its scale, including the open clamps.
@@ -984,9 +1126,33 @@ export default function ObsidianSkillCubes({
         decor.aura.quaternion.copy(camera.quaternion);
         const hazeScale = Math.max(0.2, hero.focusScale) * 3.9;
         decor.aura.scale.set(hazeScale, hazeScale, 1);
-        decor.switchPulse = THREE.MathUtils.damp(decor.switchPulse, 0, 3.2, delta);
+        const emitterActive = activePhase && focusIndex >= 0 && scrollProgress >= ACT_THREE_START;
+        const emitterIgnition = smoothstep(0.62, 1, hero.settleProgress);
+        const emitterSwapFade = 1 - decor.switchPulse;
+        const emitterExitFade = 1 - smoothstep(0, 0.25, exitT);
+        const emitterOpacity = emitterActive ? emitterIgnition * emitterSwapFade * emitterExitFade : 0;
+        decor.emitterRing.visible = emitterActive && emitterOpacity > 0.001;
+        decor.emitterRing.material.uniforms.uColor.value.copy(decor.color);
+        decor.emitterRing.material.uniforms.uTime.value = t;
+        decor.emitterRing.material.uniforms.uOpacity.value = emitterOpacity;
+        decor.emitterRing.position.copy(hero.wrapper.position);
+        decor.emitterRing.position.y -= hero.wrapper.scale.x * 1.02 + 0.025;
+        const emitterScale = hero.wrapper.scale.x * 1.9 * (0.78 + 0.22 * emitterIgnition);
+        decor.emitterRing.scale.set(emitterScale, emitterScale, 1);
+        const bounceLight = stageLights.current[1];
+        if (bounceLight) {
+          bounceLight.color.copy(decor.color);
+          bounceLight.position.set(
+            hero.wrapper.position.x,
+            hero.wrapper.position.y - hero.wrapper.scale.x * 0.62,
+            hero.wrapper.position.z + hero.wrapper.scale.x * 0.28,
+          );
+        }
+        decor.switchPulse = THREE.MathUtils.damp(decor.switchPulse, 0, 3.2, dt);
       } else {
         decor.aura.material.uniforms.uOpacity.value = 0;
+        decor.emitterRing.visible = false;
+        decor.emitterRing.material.uniforms.uOpacity.value = 0;
       }
     }
   });

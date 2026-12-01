@@ -18,6 +18,9 @@ import { ACT_FOUR_WARP_IN_DURATION_MS } from "@/animations/scrollCamera";
 type ChapterId = "hero" | "laptop" | "skills" | "projects" | "journey" | "contact";
 
 const ACT_FOUR_PROJECT_ACCENTS = ["#66dcff", "#b69aff", "#ffc56e", "#68e3ad", "#ff718d"] as const;
+const ACT_THREE_STATION_START = 0.55;
+const ACT_THREE_STATION_END = 0.76;
+const ACT_THREE_STATION_DEADBAND = 0.008;
 
 function TimeSliceProjectMark({ index }: { index: number }) {
   const common = { fill: "none", stroke: "currentColor", strokeLinecap: "round" as const, strokeLinejoin: "round" as const, strokeWidth: 1.25 };
@@ -45,6 +48,14 @@ const chapters: { id: ChapterId; act: string; label: string; range: [number, num
 
 function clamp(value: number, min = 0, max = 1) {
   return Math.max(min, Math.min(max, value));
+}
+
+function resolveActThreeStation(progress: number, currentStep: number) {
+  const stationWidth = (ACT_THREE_STATION_END - ACT_THREE_STATION_START) / 4;
+  let step = currentStep;
+  while (step < 3 && progress >= ACT_THREE_STATION_START + stationWidth * (step + 1) + ACT_THREE_STATION_DEADBAND) step += 1;
+  while (step > 0 && progress <= ACT_THREE_STATION_START + stationWidth * step - ACT_THREE_STATION_DEADBAND) step -= 1;
+  return step;
 }
 
 function smoothstep(edge0: number, edge1: number, x: number) {
@@ -833,7 +844,9 @@ export default function CinematicJourney({
   const [actFourWarpProgress, setActFourWarpProgress] = useState(0);
   const actFourWarpStartedAt = useRef<number | null>(null);
   const [actFourExitProgress, setActFourExitProgress] = useState(0);
-  const actThreeStep = Math.min(3, Math.floor(clamp((scrollProgress - 0.55) / (0.74 - 0.55)) * 4));
+  const actThreeStepRef = useRef(0);
+  const actThreeStep = resolveActThreeStation(scrollProgress, actThreeStepRef.current);
+  actThreeStepRef.current = actThreeStep;
   const previousActThreeStep = useRef(actThreeStep);
 
   useEffect(() => {
@@ -951,7 +964,7 @@ export default function CinematicJourney({
     : Math.max(states.journey.presence, smoothstep(0, 0.05, actFiveProgress))
       * (1 - smoothstep(ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit, scrollProgress));
   const activeSkillModule = hoveredCube ?? selectedCube ?? CUBE_SKILL_MODULES[actThreeStep].id;
-  const actThreeExitProgress = clamp((scrollProgress - 0.74) / (0.825 - 0.74));
+  const actThreeExitProgress = clamp((scrollProgress - ACT_THREE_STATION_END) / (0.825 - ACT_THREE_STATION_END));
   const actThreeExitUiFade = 1 - smoothstep(0, 0.3, actThreeExitProgress);
   const skillsChapterReveal = smoothstep(0.55, 0.60, scrollProgress);
   const skillsPresence = actFourPhase === "act3"

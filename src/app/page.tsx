@@ -61,6 +61,7 @@ export default function Home() {
   const [wormholeValues, setWormholeValues] = useState<WormholeValues>(DEFAULT_WORMHOLE_VALUES);
 
   const [scrollProgress, setScrollProgress] = useState(0);
+  const scrollProgressRef = useRef(0);
   const warpCharge = useRef(0);
   const actFour = useActFourSequence(scrollProgress, warpCharge);
   const lenisRef = useRef<Lenis | null>(null);
@@ -81,11 +82,13 @@ export default function Home() {
       end: "bottom bottom",
       onUpdate: (self) => {
         const nextProgress = self.progress;
+        scrollProgressRef.current = nextProgress;
         document.documentElement.dataset.storyProgress = nextProgress.toFixed(4);
         setScrollProgress(nextProgress);
       },
     });
     ScrollTrigger.refresh();
+    scrollProgressRef.current = trigger.progress;
     setScrollProgress(trigger.progress);
     return () => trigger.kill();
   }, []);
@@ -102,10 +105,17 @@ export default function Home() {
       duration: 1.25,
       easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
       smoothWheel: true,
-      wheelMultiplier: 0.82,
+      wheelMultiplier: 1,
       touchMultiplier: 1.08,
     });
     lenisRef.current = lenis;
+    const wheelOptions = lenis.options as typeof lenis.options & { wheelMultiplier: number };
+    const updateActThreeWheelWeight = () => {
+      const progress = scrollProgressRef.current;
+      wheelOptions.wheelMultiplier = progress >= 0.55 && progress <= 0.77 ? 0.46 : 1;
+    };
+    updateActThreeWheelWeight();
+    document.addEventListener("wheel", updateActThreeWheelWeight, { capture: true, passive: true });
     const syncScrollTrigger = () => ScrollTrigger.update();
     lenis.on("scroll", syncScrollTrigger);
 
@@ -134,6 +144,7 @@ export default function Home() {
       cancelAnimationFrame(rafId);
       window.removeEventListener("act-four-scroll-lock", onActFourScrollLock);
       window.removeEventListener("act-four-set-scroll", onActFourSetScroll);
+      document.removeEventListener("wheel", updateActThreeWheelWeight, { capture: true });
       lenis.off("scroll", syncScrollTrigger);
       lenis.destroy();
       lenisRef.current = null;
