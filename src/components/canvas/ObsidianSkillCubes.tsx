@@ -35,6 +35,7 @@ interface CubeVisual {
   cavityMaterial: THREE.ShaderMaterial;
   iconMaterial: THREE.MeshBasicMaterial;
   armorMaterial: THREE.MeshStandardMaterial;
+  clampMaterial: THREE.MeshStandardMaterial;
   glassMaterial: THREE.MeshPhysicalMaterial;
   orbit: THREE.Vector3;
   target: THREE.Vector3;
@@ -248,7 +249,6 @@ function makeCavityMaterial(accent: string, shadow: string) {
       uAccent: { value: new THREE.Color(accent) },
       uShadow: { value: new THREE.Color(shadow) },
       uOpacity: { value: 1 },
-      uPointer: { value: new THREE.Vector2() },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -266,7 +266,6 @@ function makeCavityMaterial(accent: string, shadow: string) {
       uniform vec3 uAccent;
       uniform vec3 uShadow;
       uniform float uOpacity;
-      uniform vec2 uPointer;
       varying vec2 vUv;
       varying vec3 vViewNormal;
       varying vec3 vViewPosition;
@@ -277,14 +276,12 @@ function makeCavityMaterial(accent: string, shadow: string) {
         float edgeVignette = 1.0 - smoothstep(0.18, 0.39, edgeDistance);
         float center = exp(-radius * radius * 3.8);
         float jewel = smoothstep(0.08, 0.78, center) * 0.64;
-        float viewAngle = max(dot(normalize(vViewNormal), normalize(vViewPosition)), 0.0);
-        float fresnel = pow(1.0 - viewAngle, 3.0);
-        float sheenAxis = p.x + p.y * 0.68 - (uPointer.x * 0.22 + uPointer.y * 0.1);
-        float sheen = exp(-pow((sheenAxis - 0.22) * 10.0, 2.0)) * (0.15 + fresnel * 0.5);
+        float viewAngle = dot(normalize(vViewNormal), normalize(vViewPosition));
+        float fresnel = pow(1.0 - abs(viewAngle), 3.2);
         vec3 color = mix(uAccent * 0.24, uShadow, edgeVignette * 0.995);
         color = mix(color, uAccent * 0.82, jewel);
         color += uAccent * exp(-pow((edgeDistance - 0.105) * 24.0, 2.0)) * 0.065;
-        color += vec3(0.62, 0.72, 0.88) * sheen;
+        color += vec3(0.92, 0.88, 0.8) * fresnel * 0.18;
         color += uAccent * fresnel * 0.08;
         gl_FragColor = vec4(color, uOpacity);
         #include <tonemapping_fragment>
@@ -373,11 +370,12 @@ export default function ObsidianSkillCubes({
 
     const studioScene = new THREE.Scene();
     studioScene.background = new THREE.Color("#020307");
+    studioScene.add(new THREE.HemisphereLight("#EDE7DC", "#57514A", 0.32));
     const softboxes = [
-      { size: [3.2, 1.45] as [number, number], position: [0.45, 3.0, -0.35] as [number, number, number], rotation: [1.38, 0.14, 0.1] as [number, number, number], color: "#E4EAF2" },
-      { size: [0.85, 4.0] as [number, number], position: [-3.0, 0.1, -0.2] as [number, number, number], rotation: [0.08, -Math.PI / 2, -0.06] as [number, number, number], color: "#B8C5D8" },
-      { size: [0.62, 3.8] as [number, number], position: [2.8, 0.1, -0.4] as [number, number, number], rotation: [0.04, Math.PI / 2, 0.08] as [number, number, number], color: "#D1DCEB" },
-      { size: [2.3, 0.58] as [number, number], position: [-0.25, -2.5, 0.25] as [number, number, number], rotation: [-1.42, -0.1, 0.04] as [number, number, number], color: "#B9A38E" },
+      { size: [3.2, 1.45] as [number, number], position: [0.45, 3.0, -0.35] as [number, number, number], rotation: [1.38, 0.14, 0.1] as [number, number, number], color: "#EDE7DC" },
+      { size: [0.85, 4.0] as [number, number], position: [-3.0, 0.1, -0.2] as [number, number, number], rotation: [0.08, -Math.PI / 2, -0.06] as [number, number, number], color: "#EDE7DC" },
+      { size: [0.62, 3.8] as [number, number], position: [2.8, 0.1, -0.4] as [number, number, number], rotation: [0.04, Math.PI / 2, 0.08] as [number, number, number], color: "#EDE7DC" },
+      { size: [2.3, 0.58] as [number, number], position: [-0.25, -2.5, 0.25] as [number, number, number], rotation: [-1.42, -0.1, 0.04] as [number, number, number], color: "#EDE7DC" },
     ];
     softboxes.forEach((box) => {
       const geometry = new THREE.PlaneGeometry(...box.size);
@@ -412,14 +410,14 @@ export default function ObsidianSkillCubes({
     [...Object.values(chassisGeometries), chamberGeometry, glassGeometry, iconGeometry, hitGeometry].forEach((geometry) => geometries.add(geometry));
 
     const armorMaterial = new THREE.MeshStandardMaterial({
-      color: "#DCE4F0",
-      metalness: 0.72,
+      color: "#9E9992",
+      metalness: 0.78,
       roughness: 0.25,
       roughnessMap: brushedTexture,
       bumpMap: brushedTexture,
       bumpScale: 0.01,
       envMap: studioEnvironment,
-      envMapIntensity: 1.55,
+      envMapIntensity: 1.15,
       emissive: "#080A10",
       emissiveIntensity: 0.035,
       side: THREE.FrontSide,
@@ -436,7 +434,7 @@ export default function ObsidianSkillCubes({
       clearcoat: 0.42,
       clearcoatRoughness: 0.16,
       envMap: studioEnvironment,
-      envMapIntensity: 0.16,
+      envMapIntensity: 0.12,
       transparent: true,
       opacity: 0.16,
       depthWrite: false,
@@ -446,7 +444,7 @@ export default function ObsidianSkillCubes({
     materials.add(armorMaterial);
     materials.add(glassMaterial);
 
-    const hitMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
+    const hitMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthTest: false, depthWrite: false, colorWrite: false });
     materials.add(hitMaterial);
 
     const cubeRoles = CUBES.map((cube) => cube.role);
@@ -482,7 +480,7 @@ export default function ObsidianSkillCubes({
     });
     const auraGeometry = new THREE.PlaneGeometry(1, 1);
     const aura = new THREE.Mesh(auraGeometry, auraMaterial);
-    aura.renderOrder = 0;
+    aura.renderOrder = -2;
     aura.raycast = () => {};
     geometries.add(auraGeometry);
     materials.add(auraMaterial);
@@ -508,6 +506,15 @@ export default function ObsidianSkillCubes({
       materials.add(cubeArmorMaterial);
       const cubeGlassMaterial = glassMaterial.clone();
       materials.add(cubeGlassMaterial);
+      const cubeClampMaterial = armorMaterial.clone();
+      cubeClampMaterial.color.set("#5A5652");
+      cubeClampMaterial.metalness = 0.8;
+      cubeClampMaterial.roughness = 0.28;
+      cubeClampMaterial.envMapIntensity = 1.15;
+      cubeClampMaterial.toneMapped = true;
+      cubeClampMaterial.transparent = false;
+      cubeClampMaterial.opacity = 1;
+      materials.add(cubeClampMaterial);
 
       const cavityMaterial = makeCavityMaterial(config.accent, config.rimShadow);
       const iconMaterial = new THREE.MeshBasicMaterial({
@@ -524,6 +531,8 @@ export default function ObsidianSkillCubes({
       const addChassisPiece = (geometry: THREE.BufferGeometry, position: [number, number, number]) => {
         const piece = new THREE.Mesh(geometry, cubeArmorMaterial);
         piece.position.set(...position);
+        piece.castShadow = false;
+        piece.receiveShadow = false;
         piece.raycast = () => {};
         turntable.add(piece);
       };
@@ -547,7 +556,9 @@ export default function ObsidianSkillCubes({
         for (const signY of [-1, 1]) {
           const clampGeometry = cornerClampGeometries.get(`${signX}:${signY}`);
           if (!clampGeometry) throw new Error(`Missing corner clamp geometry for ${signX}:${signY}.`);
-          const clamp = new THREE.Mesh(clampGeometry, cubeArmorMaterial);
+          const clamp = new THREE.Mesh(clampGeometry, cubeClampMaterial);
+          clamp.castShadow = false;
+          clamp.receiveShadow = false;
           clamp.raycast = () => {};
           clamp.position.set(0, 0, 0.449);
           turntable.add(clamp);
@@ -560,33 +571,45 @@ export default function ObsidianSkillCubes({
       }
 
       const chamber = new THREE.Mesh(chamberGeometry, cavityMaterial);
+      chamber.castShadow = false;
+      chamber.receiveShadow = false;
       chamber.raycast = () => {};
       chamber.renderOrder = 1;
       turntable.add(chamber);
 
       const pane = new THREE.Mesh(glassGeometry, cubeGlassMaterial);
+      pane.castShadow = false;
+      pane.receiveShadow = false;
       pane.raycast = () => {};
       pane.renderOrder = 2;
       turntable.add(pane);
 
       const frontIcon = new THREE.Mesh(iconGeometry, iconMaterial);
+      frontIcon.castShadow = false;
+      frontIcon.receiveShadow = false;
       frontIcon.position.set(0, 0, 0.428);
       frontIcon.renderOrder = 3;
       frontIcon.raycast = () => {};
       turntable.add(frontIcon);
       const sideIcon = new THREE.Mesh(iconGeometry, iconMaterial);
+      sideIcon.castShadow = false;
+      sideIcon.receiveShadow = false;
       sideIcon.position.set(0.428, 0, 0);
       sideIcon.rotation.y = Math.PI / 2;
       sideIcon.renderOrder = 3;
       sideIcon.raycast = () => {};
       turntable.add(sideIcon);
       const backIcon = new THREE.Mesh(iconGeometry, iconMaterial);
+      backIcon.castShadow = false;
+      backIcon.receiveShadow = false;
       backIcon.position.set(0, 0, -0.428);
       backIcon.rotation.y = Math.PI;
       backIcon.renderOrder = 3;
       backIcon.raycast = () => {};
       turntable.add(backIcon);
       const leftIcon = new THREE.Mesh(iconGeometry, iconMaterial);
+      leftIcon.castShadow = false;
+      leftIcon.receiveShadow = false;
       leftIcon.position.set(-0.428, 0, 0);
       leftIcon.rotation.y = -Math.PI / 2;
       leftIcon.renderOrder = 3;
@@ -606,6 +629,7 @@ export default function ObsidianSkillCubes({
         cavityMaterial,
         iconMaterial,
         armorMaterial: cubeArmorMaterial,
+        clampMaterial: cubeClampMaterial,
         glassMaterial: cubeGlassMaterial,
         orbit: new THREE.Vector3(),
         target: new THREE.Vector3(),
@@ -925,12 +949,14 @@ export default function ObsidianSkillCubes({
 
       const dimFactor = 1;
       visual.cavityMaterial.uniforms.uOpacity.value = visibleOpacity * dimFactor;
-      (visual.cavityMaterial.uniforms.uPointer.value as THREE.Vector2).set(pointerX, pointerY);
       visual.cavityMaterial.transparent = visibleOpacity * dimFactor < 0.995;
       visual.cavityMaterial.depthWrite = visibleOpacity * dimFactor >= 0.995;
       visual.armorMaterial.opacity = visibleOpacity * dimFactor;
       visual.armorMaterial.transparent = visibleOpacity * dimFactor < 0.995;
       visual.armorMaterial.depthWrite = visibleOpacity * dimFactor >= 0.995;
+      visual.clampMaterial.opacity = visibleOpacity * dimFactor;
+      visual.clampMaterial.transparent = visibleOpacity * dimFactor < 0.995;
+      visual.clampMaterial.depthWrite = visibleOpacity * dimFactor >= 0.995;
       visual.glassMaterial.opacity = 0.16 * visibleOpacity * dimFactor;
       const accent = visual.cavityMaterial.uniforms.uAccent.value as THREE.Color;
       accent.copy(visual.baseAccent).lerp(visual.goldColor, collapse * 0.72);
@@ -952,7 +978,9 @@ export default function ObsidianSkillCubes({
         decor.color.lerp(decor.targetColor, 1 - Math.exp(-5.5 * delta));
         decor.aura.material.uniforms.uColor.value.copy(decor.color);
         decor.aura.material.uniforms.uOpacity.value = auraOpacity;
-        decor.aura.position.copy(hero.wrapper.position).addScaledVector(scratch.cameraForward, -0.62);
+        // Cube bounds stay inside a radius below 1.0x its scale, including the open clamps.
+        // Place the camera-facing billboard 1.15x the rendered scale behind that bound.
+        decor.aura.position.copy(hero.wrapper.position).addScaledVector(scratch.cameraForward, hero.wrapper.scale.x * 1.15 + 0.02);
         decor.aura.quaternion.copy(camera.quaternion);
         const hazeScale = Math.max(0.2, hero.focusScale) * 3.9;
         decor.aura.scale.set(hazeScale, hazeScale, 1);
