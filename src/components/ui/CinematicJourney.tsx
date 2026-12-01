@@ -21,6 +21,8 @@ const ACT_FOUR_PROJECT_ACCENTS = ["#66dcff", "#b69aff", "#ffc56e", "#68e3ad", "#
 const ACT_THREE_STATION_START = 0.55;
 const ACT_THREE_STATION_END = 0.76;
 const ACT_THREE_STATION_DEADBAND = 0.008;
+const ACT_THREE_ENTRY_START = 0.548;
+const ACT_THREE_ENTRY_LOCK = 0.615;
 
 function TimeSliceProjectMark({ index }: { index: number }) {
   const common = { fill: "none", stroke: "currentColor", strokeLinecap: "round" as const, strokeLinejoin: "round" as const, strokeWidth: 1.25 };
@@ -966,7 +968,7 @@ export default function CinematicJourney({
   const activeSkillModule = hoveredCube ?? selectedCube ?? CUBE_SKILL_MODULES[actThreeStep].id;
   const actThreeExitProgress = clamp((scrollProgress - ACT_THREE_STATION_END) / (0.825 - ACT_THREE_STATION_END));
   const actThreeExitUiFade = 1 - smoothstep(0, 0.3, actThreeExitProgress);
-  const skillsChapterReveal = smoothstep(0.55, 0.60, scrollProgress);
+  const skillsChapterReveal = smoothstep(ACT_THREE_ENTRY_START, ACT_THREE_ENTRY_LOCK, scrollProgress);
   const skillsPresence = actFourPhase === "act3"
     ? Math.max(states.skills.presence, skillsChapterReveal) * actThreeExitUiFade
     : 0;
