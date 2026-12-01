@@ -292,9 +292,9 @@ const CUBE_SKILL_MODULES: readonly {
   proof: string;
 }[] = [
   { id: "SYSTEMS", number: "01", title: "SYSTEMS & AI", color: "#E6192E", description: "Multi-agent AI workflows, diagnostic ML pipelines, and backend intelligence.", skills: ["Python", "Google ADK", "Gemini", "FastMCP", "TensorFlow", "XGBoost", "Scikit-learn"], proof: "PROVEN IN → ZAMINSAATHI · HEALTHGPT" },
-  { id: "RUNTIME", number: "02", title: "BACKEND & APIS", color: "#F2481B", description: "High-throughput REST services, realtime sockets, and clean auth architecture.", skills: ["Flask", "Node.js", "Express", "REST APIs", "Socket.io", "JWT", "SQLAlchemy"], proof: "PROVEN IN → FINDIT · NOTEFLASH · HOSTEL MS" },
-  { id: "INTERFACE", number: "03", title: "FRONTEND & 3D", color: "#FF8C1A", description: "Interactive React interfaces, scroll-driven WebGL scenes, and responsive UI.", skills: ["React", "TypeScript", "Next.js", "Three.js", "Framer Motion", "Leaflet", "Tailwind"], proof: "PROVEN IN → FINDIT · 3D PORTFOLIO" },
-  { id: "DATA", number: "04", title: "DATA & INFRA", color: "#FFBE45", description: "Relational data modeling, caching layers, cloud storage, and deployment.", skills: ["PostgreSQL", "Supabase", "MySQL", "Redis", "SQLite3", "Docker", "Cloudinary"], proof: "PROVEN IN → FINDIT · ZAMINSAATHI · NOTEFLASH" },
+  { id: "RUNTIME", number: "02", title: "BACKEND & APIS", color: "#16C77A", description: "High-throughput REST services, realtime sockets, and clean auth architecture.", skills: ["Flask", "Node.js", "Express", "REST APIs", "Socket.io", "JWT", "SQLAlchemy"], proof: "PROVEN IN → FINDIT · NOTEFLASH · HOSTEL MS" },
+  { id: "INTERFACE", number: "03", title: "FRONTEND & 3D", color: "#19B5FE", description: "Interactive React interfaces, scroll-driven WebGL scenes, and responsive UI.", skills: ["React", "TypeScript", "Next.js", "Three.js", "Framer Motion", "Leaflet", "Tailwind"], proof: "PROVEN IN → FINDIT · 3D PORTFOLIO" },
+  { id: "DATA", number: "04", title: "DATA & INFRA", color: "#F5B027", description: "Relational data modeling, caching layers, cloud storage, and deployment.", skills: ["PostgreSQL", "Supabase", "MySQL", "Redis", "SQLite3", "Docker", "Cloudinary"], proof: "PROVEN IN → FINDIT · ZAMINSAATHI · NOTEFLASH" },
 ];
 
 function SkillsChapter({

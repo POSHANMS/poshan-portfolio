@@ -4,7 +4,6 @@ import React, { useEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { ActFourPhase } from "@/types/actFour";
 
 type CubeRole = "SYSTEMS" | "RUNTIME" | "INTERFACE" | "DATA";
@@ -56,23 +55,10 @@ interface ProjectionScratch {
 }
 
 const CUBES: CubeConfig[] = [
-  { role: "SYSTEMS", logoPath: null, accent: "#E6192E", iconTint: "#FF5A66", rimShadow: "#240206", radius: 3.8, phase: Math.PI, yOffset: -0.4, scale: 0.67, selfRot: [0.002, 0.0035, 0.0015] },
-  { role: "RUNTIME", logoPath: "/icons/node.svg", accent: "#F2481B", iconTint: "#FF7847", rimShadow: "#290702", radius: 4.2, phase: Math.PI / 2, yOffset: 2.0, scale: 0.74, selfRot: [0.0025, 0.002, 0.001] },
-  { role: "INTERFACE", logoPath: "/icons/react.svg", accent: "#FF8C1A", iconTint: "#FFB347", rimShadow: "#2B1100", radius: 3.5, phase: 0, yOffset: 1.4, scale: 0.82, selfRot: [0.0015, 0.003, 0.001] },
-  { role: "DATA", logoPath: "/icons/mongodb.svg", accent: "#FFBE45", iconTint: "#FFD56B", rimShadow: "#291A00", radius: 4.6, phase: (3 * Math.PI) / 2, yOffset: -1.0, scale: 0.71, selfRot: [0.001, 0.0025, 0.0015] },
-];
-
-const FACE_LAYOUTS: Array<{
-  position: [number, number, number];
-  rotation: [number, number, number];
-  normal: [number, number, number];
-}> = [
-  { position: [0, 0, 0.455], rotation: [0, 0, 0], normal: [0, 0, 1] },
-  { position: [0, 0, -0.455], rotation: [0, Math.PI, 0], normal: [0, 0, -1] },
-  { position: [0.455, 0, 0], rotation: [0, Math.PI / 2, 0], normal: [1, 0, 0] },
-  { position: [-0.455, 0, 0], rotation: [0, -Math.PI / 2, 0], normal: [-1, 0, 0] },
-  { position: [0, 0.455, 0], rotation: [-Math.PI / 2, 0, 0], normal: [0, 1, 0] },
-  { position: [0, -0.455, 0], rotation: [Math.PI / 2, 0, 0], normal: [0, -1, 0] },
+  { role: "SYSTEMS", logoPath: null, accent: "#E6192E", iconTint: "#FF6070", rimShadow: "#1E0205", radius: 3.8, phase: Math.PI, yOffset: -0.4, scale: 0.67, selfRot: [0.002, 0.0035, 0.0015] },
+  { role: "RUNTIME", logoPath: "/icons/node.svg", accent: "#16C77A", iconTint: "#5CF5AE", rimShadow: "#021B10", radius: 4.2, phase: Math.PI / 2, yOffset: 2.0, scale: 0.74, selfRot: [0.0025, 0.002, 0.001] },
+  { role: "INTERFACE", logoPath: "/icons/react.svg", accent: "#19B5FE", iconTint: "#75E4FF", rimShadow: "#021524", radius: 3.5, phase: 0, yOffset: 1.4, scale: 0.82, selfRot: [0.0015, 0.003, 0.001] },
+  { role: "DATA", logoPath: "/icons/mongodb.svg", accent: "#E59819", iconTint: "#FFD666", rimShadow: "#1F1202", radius: 4.6, phase: (3 * Math.PI) / 2, yOffset: -1.0, scale: 0.71, selfRot: [0.001, 0.0025, 0.0015] },
 ];
 
 const SHOWCASE_LAYOUT = [
@@ -135,54 +121,21 @@ function createBrushedTexture() {
 
 function createPythonGlyphTexture(tint: string, anisotropy: number) {
   const canvas = document.createElement("canvas");
-  canvas.width = 1024;
-  canvas.height = 1024;
+  canvas.width = 512;
+  canvas.height = 512;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Could not create the Python glyph canvas.");
 
+  const upperSnake = new Path2D("M 54.918785,9.1927421e-4 C 50.335132,0.02221727 45.957846,0.41313697 42.106285,1.0946693 30.760069,3.0991731 28.700036,7.2947714 28.700035,15.032169 v 10.21875 h 26.8125 v 3.40625 h -26.8125 -10.0625 c -7.792459,0 -14.6157588,4.683717 -16.7499998,13.59375 -2.46181998,10.212966 -2.57101508,16.586023 0,27.25 1.9059283,7.937852 6.4575432,13.593748 14.2499998,13.59375 h 9.21875 v -12.25 c 0,-8.849902 7.657144,-16.656248 16.75,-16.65625 h 26.78125 c 7.454951,0 13.406253,-6.138164 13.40625,-13.625 v -25.53125 c 0,-7.2663386 -6.12998,-12.7247771 -13.40625,-13.9374997 C 64.281548,0.32794397 59.502438,-0.02037903 54.918785,9.1927421e-4 Z m -14.5,8.21875012579 c 2.769547,0 5.03125,2.2986456 5.03125,5.1249996 -2e-6,2.816336 -2.261703,5.09375 -5.03125,5.09375 -2.779476,-1e-6 -5.03125,-2.277415 -5.03125,-5.09375 -10e-7,-2.826353 2.251774,-5.1249996 5.03125,-5.1249996 z");
+  const lowerSnake = new Path2D("m 85.637535,28.657169 v 11.90625 c 0,9.230755 -7.825895,16.999999 -16.75,17 h -26.78125 c -7.335833,0 -13.406249,6.278483 -13.40625,13.625 v 25.531247 c 0,7.266344 6.318588,11.540324 13.40625,13.625004 8.487331,2.49561 16.626237,2.94663 26.78125,0 6.750155,-1.95439 13.406253,-5.88761 13.40625,-13.625004 V 86.500919 h -26.78125 v -3.40625 h 26.78125 13.406254 c 7.792461,0 10.696251,-5.435408 13.406241,-13.59375 2.79933,-8.398886 2.68022,-16.475776 0,-27.25 -1.92578,-7.757441 -5.60387,-13.59375 -13.406241,-13.59375 z m -15.0625,64.65625 c 2.779478,3e-6 5.03125,2.277417 5.03125,5.093747 -2e-6,2.826354 -2.251775,5.125004 -5.03125,5.125004 -2.76955,0 -5.03125,-2.29865 -5.03125,-5.125004 2e-6,-2.81633 2.261697,-5.093747 5.03125,-5.093747 z");
+  const scale = 4.25;
+  context.save();
+  context.translate(24, 28);
+  context.scale(scale, scale);
   context.fillStyle = tint;
-  context.beginPath();
-  context.moveTo(512, 98);
-  context.bezierCurveTo(372, 98, 286, 128, 286, 254);
-  context.lineTo(286, 384);
-  context.bezierCurveTo(286, 415, 310, 438, 341, 438);
-  context.lineTo(623, 438);
-  context.lineTo(623, 479);
-  context.lineTo(383, 479);
-  context.bezierCurveTo(244, 479, 196, 528, 196, 666);
-  context.bezierCurveTo(196, 804, 246, 852, 382, 852);
-  context.lineTo(473, 852);
-  context.lineTo(473, 724);
-  context.bezierCurveTo(473, 666, 515, 626, 573, 626);
-  context.lineTo(688, 626);
-  context.bezierCurveTo(745, 626, 786, 585, 786, 527);
-  context.lineTo(786, 254);
-  context.bezierCurveTo(786, 128, 652, 98, 512, 98);
-  context.closePath();
-  context.fill();
-  context.globalCompositeOperation = "destination-out";
-  context.beginPath();
-  context.arc(604, 220, 29, 0, Math.PI * 2);
-  context.fill();
-
-  context.globalCompositeOperation = "source-over";
-  context.fillStyle = tint;
-  context.beginPath();
-  context.moveTo(642, 545);
-  context.lineTo(784, 545);
-  context.bezierCurveTo(922, 545, 955, 594, 955, 730);
-  context.bezierCurveTo(955, 863, 905, 900, 770, 900);
-  context.lineTo(512, 900);
-  context.bezierCurveTo(382, 900, 333, 854, 333, 724);
-  context.lineTo(333, 686);
-  context.bezierCurveTo(333, 656, 358, 632, 388, 632);
-  context.lineTo(642, 632);
-  context.closePath();
-  context.fill();
-  context.globalCompositeOperation = "destination-out";
-  context.beginPath();
-  context.arc(420, 786, 28, 0, Math.PI * 2);
-  context.fill();
+  context.fill(upperSnake, "evenodd");
+  context.fill(lowerSnake, "evenodd");
+  context.restore();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -194,7 +147,7 @@ function createPythonGlyphTexture(tint: string, anisotropy: number) {
   return texture;
 }
 
-function createTintedSvgTexture(path: string, tint: string, anisotropy: number, isCancelled: () => boolean) {
+function createTintedSvgTexture(path: string, tint: string, anisotropy: number, isCancelled: () => boolean, resolution = 1024) {
   return fetch(path)
     .then((response) => {
       if (!response.ok) throw new Error(`Icon request failed (${response.status}): ${path}`);
@@ -208,14 +161,15 @@ function createTintedSvgTexture(path: string, tint: string, anisotropy: number, 
         URL.revokeObjectURL(objectUrl);
         if (isCancelled()) return;
         const canvas = document.createElement("canvas");
-        canvas.width = 1024;
-        canvas.height = 1024;
+        canvas.width = resolution;
+        canvas.height = resolution;
         const context = canvas.getContext("2d");
         if (!context) {
           reject(new Error(`Could not rasterize icon: ${path}`));
           return;
         }
-        context.drawImage(image, 48, 48, 928, 928);
+        const inset = Math.round(resolution * 0.047);
+        context.drawImage(image, inset, inset, resolution - inset * 2, resolution - inset * 2);
         context.globalCompositeOperation = "source-in";
         context.fillStyle = tint;
         context.fillRect(0, 0, canvas.width, canvas.height);
@@ -236,74 +190,29 @@ function createTintedSvgTexture(path: string, tint: string, anisotropy: number, 
     }));
 }
 
-function createChassisGeometry() {
-  const half = 0.5;
-  const cut = 0.085;
-  const outer = new THREE.Shape();
-  outer.moveTo(-half + cut, -half);
-  outer.lineTo(half - cut, -half);
-  outer.lineTo(half, -half + cut);
-  outer.lineTo(half, half - cut);
-  outer.lineTo(half - cut, half);
-  outer.lineTo(-half + cut, half);
-  outer.lineTo(-half, half - cut);
-  outer.lineTo(-half, -half + cut);
-  outer.closePath();
-
-  const opening = new THREE.Path();
-  opening.moveTo(-0.315, -0.37);
-  opening.lineTo(-0.37, -0.315);
-  opening.lineTo(-0.37, 0.315);
-  opening.lineTo(-0.315, 0.37);
-  opening.lineTo(0.315, 0.37);
-  opening.lineTo(0.37, 0.315);
-  opening.lineTo(0.37, -0.315);
-  opening.lineTo(0.315, -0.37);
-  opening.closePath();
-  outer.holes.push(opening);
-
-  const face = new THREE.ExtrudeGeometry(outer, {
-    depth: 0.09,
-    bevelEnabled: true,
-    bevelSegments: 2,
-    steps: 1,
-    bevelSize: 0.025,
-    bevelThickness: 0.025,
-    curveSegments: 1,
-  });
-  face.translate(0, 0, -0.045);
-
-  const faceGeometries: THREE.BufferGeometry[] = [];
-  FACE_LAYOUTS.forEach((layout) => {
-    const transformed = face.clone();
-    const position = new THREE.Vector3(...layout.position);
-    const rotation = new THREE.Euler(...layout.rotation);
-    const quaternion = new THREE.Quaternion().setFromEuler(rotation);
-    transformed.applyMatrix4(new THREE.Matrix4().compose(position, quaternion, new THREE.Vector3(1, 1, 1)));
-    faceGeometries.push(transformed);
-  });
-  face.dispose();
-
-  const chassis = mergeGeometries(faceGeometries, false);
-  faceGeometries.forEach((geometry) => geometry.dispose());
-  if (!chassis) throw new Error("Could not merge the titanium chassis faces.");
-  chassis.computeVertexNormals();
-  return chassis;
+function createChassisGeometries() {
+  return {
+    xRail: new RoundedBoxGeometry(0.88, 0.12, 0.12, 4, 0.02),
+    yRail: new RoundedBoxGeometry(0.12, 0.88, 0.12, 4, 0.02),
+    zRail: new RoundedBoxGeometry(0.12, 0.12, 0.88, 4, 0.02),
+    cornerBlock: new RoundedBoxGeometry(0.12, 0.12, 0.12, 4, 0.02),
+  };
 }
 
-function createClampGeometry() {
+function createCornerClampGeometry(signX: number, signY: number) {
   const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.lineTo(0.18, 0);
-  shape.lineTo(0, 0.18);
+  shape.moveTo(signX * 0.294, signY * 0.294);
+  shape.lineTo(signX * 0.494, signY * 0.294);
+  shape.lineTo(signX * 0.294, signY * 0.494);
   shape.closePath();
   return new THREE.ExtrudeGeometry(shape, {
-    depth: 0.055,
+    depth: 0.045,
     bevelEnabled: true,
-    bevelSegments: 2,
-    bevelSize: 0.012,
-    bevelThickness: 0.012,
+    bevelSegments: 3,
+    bevelSize: 0.006,
+    bevelThickness: 0.006,
     curveSegments: 1,
+    steps: 1,
   });
 }
 
@@ -329,20 +238,22 @@ function makeCavityMaterial(accent: string, shadow: string) {
       void main() {
         vec2 p = (vUv - 0.5) * 2.0;
         float radius = length(p);
-        float center = exp(-radius * radius * 4.4);
-        float rimShadow = smoothstep(0.38, 1.12, max(abs(p.x), abs(p.y)));
-        float rimLight = exp(-pow((radius - 0.72) * 15.0, 2.0)) * 0.08;
-        vec3 color = mix(uAccent * 0.34, uShadow, rimShadow * 0.92);
-        color = mix(color, uAccent, center * 0.32);
-        color += uAccent * rimLight;
-        gl_FragColor = vec4(color, uOpacity);
+        float edgeDistance = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+        float edgeVignette = 1.0 - smoothstep(0.015, 0.34, edgeDistance);
+        float center = exp(-radius * radius * 3.2);
+        float jewel = smoothstep(0.04, 0.72, center) * 0.52;
+        vec3 color = mix(uAccent * 0.38, uShadow, edgeVignette * 0.97);
+        color = mix(color, uAccent * 0.72, jewel);
+        color += uAccent * exp(-pow((edgeDistance - 0.11) * 20.0, 2.0)) * 0.045;
+        gl_FragColor = vec4(color * uOpacity, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
-    side: THREE.DoubleSide,
-    transparent: true,
-    depthWrite: false,
+    side: THREE.FrontSide,
+    transparent: false,
+    depthWrite: true,
+    depthTest: true,
     toneMapped: true,
   });
 }
@@ -403,10 +314,10 @@ export default function ObsidianSkillCubes({
     const studioScene = new THREE.Scene();
     studioScene.background = new THREE.Color("#020307");
     const softboxes = [
-      { size: [3.8, 2.1] as [number, number], position: [0, 3.1, 0] as [number, number, number], rotation: [Math.PI / 2, 0, 0] as [number, number, number], color: "#F6F8FF" },
-      { size: [1.15, 4.8] as [number, number], position: [-3.2, 0.15, 0] as [number, number, number], rotation: [0, -Math.PI / 2, 0] as [number, number, number], color: "#DCE8FF" },
-      { size: [0.72, 4.4] as [number, number], position: [3.0, 0.15, 0] as [number, number, number], rotation: [0, Math.PI / 2, 0] as [number, number, number], color: "#FFFFFF" },
-      { size: [2.8, 0.82] as [number, number], position: [0, -2.6, 0.5] as [number, number, number], rotation: [-Math.PI / 2, 0, 0] as [number, number, number], color: "#FFB36C" },
+      { size: [3.2, 1.45] as [number, number], position: [0.45, 3.0, -0.35] as [number, number, number], rotation: [1.38, 0.14, 0.1] as [number, number, number], color: "#E4EAF2" },
+      { size: [0.85, 4.0] as [number, number], position: [-3.0, 0.1, -0.2] as [number, number, number], rotation: [0.08, -Math.PI / 2, -0.06] as [number, number, number], color: "#B8C5D8" },
+      { size: [0.62, 3.8] as [number, number], position: [2.8, 0.1, -0.4] as [number, number, number], rotation: [0.04, Math.PI / 2, 0.08] as [number, number, number], color: "#D1DCEB" },
+      { size: [2.3, 0.58] as [number, number], position: [-0.25, -2.5, 0.25] as [number, number, number], rotation: [-1.42, -0.1, 0.04] as [number, number, number], color: "#B9A38E" },
     ];
     softboxes.forEach((box) => {
       const geometry = new THREE.PlaneGeometry(...box.size);
@@ -425,47 +336,57 @@ export default function ObsidianSkillCubes({
     const brushedTexture = createBrushedTexture();
     textures.add(brushedTexture);
 
-    const chassisGeometry = createChassisGeometry();
-    const clampGeometry = createClampGeometry();
-    const cavityGeometry = new THREE.PlaneGeometry(0.62, 0.62);
-    const glassGeometry = new RoundedBoxGeometry(0.62, 0.62, 0.016, 3, 0.035);
-    const iconGeometry = new THREE.PlaneGeometry(0.39, 0.39);
+    const chassisGeometries = createChassisGeometries();
+    const chamberGeometry = new THREE.BoxGeometry(0.84, 0.84, 0.84);
+    const glassGeometry = new THREE.BoxGeometry(0.87, 0.87, 0.87);
+    const iconGeometry = new THREE.PlaneGeometry(0.34, 0.34);
     const hitGeometry = new THREE.BoxGeometry(1.16, 1.16, 1.16);
-    [chassisGeometry, clampGeometry, cavityGeometry, glassGeometry, iconGeometry, hitGeometry].forEach((geometry) => geometries.add(geometry));
+    const cornerClampGeometries = new Map<string, THREE.BufferGeometry>();
+    for (const signX of [-1, 1]) {
+      for (const signY of [-1, 1]) {
+        const geometry = createCornerClampGeometry(signX, signY);
+        cornerClampGeometries.set(`${signX}:${signY}`, geometry);
+        geometries.add(geometry);
+      }
+    }
+    [...Object.values(chassisGeometries), chamberGeometry, glassGeometry, iconGeometry, hitGeometry].forEach((geometry) => geometries.add(geometry));
 
     const armorMaterial = new THREE.MeshStandardMaterial({
-      color: "#D6DEE8",
-      metalness: 0.9,
-      roughness: 0.24,
+      color: "#DCE4F0",
+      metalness: 0.72,
+      roughness: 0.25,
       roughnessMap: brushedTexture,
       bumpMap: brushedTexture,
-      bumpScale: 0.012,
+      bumpScale: 0.01,
       envMap: studioEnvironment,
-      envMapIntensity: 1.45,
-      emissive: "#111821",
-      emissiveIntensity: 0.13,
-      transparent: true,
+      envMapIntensity: 1.25,
+      emissive: "#080A10",
+      emissiveIntensity: 0.035,
+      side: THREE.FrontSide,
+      transparent: false,
       opacity: 1,
-      depthWrite: false,
+      depthWrite: true,
+      depthTest: true,
       toneMapped: true,
     });
     const clampMaterial = armorMaterial;
     const glassMaterial = new THREE.MeshPhysicalMaterial({
-      color: "#697386",
-      metalness: 0.12,
-      roughness: 0.24,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.12,
+      color: "#332C37",
+      metalness: 0.04,
+      roughness: 0.19,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.16,
       envMap: studioEnvironment,
-      envMapIntensity: 0.24,
+      envMapIntensity: 0.16,
       transparent: true,
-      opacity: 0.08,
+      opacity: 0.16,
       depthWrite: false,
+      side: THREE.FrontSide,
       toneMapped: true,
     });
     materials.add(armorMaterial);
     materials.add(glassMaterial);
-    sharedOpacityMaterials.current = [armorMaterial, glassMaterial];
+    sharedOpacityMaterials.current = [glassMaterial];
 
     const hitMaterial = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
     materials.add(hitMaterial);
@@ -509,49 +430,71 @@ export default function ObsidianSkillCubes({
       materials.add(cavityMaterial);
       materials.add(iconMaterial);
 
-      const chassis = new THREE.Mesh(chassisGeometry, armorMaterial);
-      chassis.raycast = () => {};
-      turntable.add(chassis);
+      const addChassisPiece = (geometry: THREE.BufferGeometry, position: [number, number, number]) => {
+        const piece = new THREE.Mesh(geometry, armorMaterial);
+        piece.position.set(...position);
+        piece.raycast = () => {};
+        turntable.add(piece);
+      };
+      for (const y of [-0.44, 0.44]) {
+        for (const z of [-0.44, 0.44]) addChassisPiece(chassisGeometries.xRail, [0, y, z]);
+      }
+      for (const x of [-0.44, 0.44]) {
+        for (const z of [-0.44, 0.44]) addChassisPiece(chassisGeometries.yRail, [x, 0, z]);
+      }
+      for (const x of [-0.44, 0.44]) {
+        for (const y of [-0.44, 0.44]) addChassisPiece(chassisGeometries.zRail, [x, y, 0]);
+      }
+      for (const x of [-0.44, 0.44]) {
+        for (const y of [-0.44, 0.44]) {
+          for (const z of [-0.44, 0.44]) addChassisPiece(chassisGeometries.cornerBlock, [x, y, z]);
+        }
+      }
 
       const clamps: ClampPart[] = [];
       for (const signX of [-1, 1]) {
         for (const signY of [-1, 1]) {
+          const clampGeometry = cornerClampGeometries.get(`${signX}:${signY}`);
+          if (!clampGeometry) throw new Error(`Missing corner clamp geometry for ${signX}:${signY}.`);
           const clamp = new THREE.Mesh(clampGeometry, clampMaterial);
           clamp.raycast = () => {};
-          clamp.scale.set(signX, signY, 1);
-          clamp.position.set(signX * 0.285, signY * 0.285, 0.455);
+          clamp.position.set(0, 0, 0.449);
           turntable.add(clamp);
           clamps.push({
             mesh: clamp,
-            base: new THREE.Vector3(signX * 0.285, signY * 0.285, 0.455),
-            outward: new THREE.Vector3(signX, signY, 0).normalize(),
+            base: new THREE.Vector3(0, 0, 0.449),
+            outward: new THREE.Vector3(signX, signY, 1).normalize(),
           });
         }
       }
 
-      FACE_LAYOUTS.forEach((face) => {
-        const facePosition = new THREE.Vector3(...face.position).addScaledVector(new THREE.Vector3(...face.normal), -0.065);
-        const faceRotation = new THREE.Euler(...face.rotation);
-        const cavity = new THREE.Mesh(cavityGeometry, cavityMaterial);
-        cavity.raycast = () => {};
-        cavity.position.copy(facePosition);
-        cavity.rotation.copy(faceRotation);
-        cavity.renderOrder = 1;
-        turntable.add(cavity);
+      const chamber = new THREE.Mesh(chamberGeometry, cavityMaterial);
+      chamber.raycast = () => {};
+      chamber.renderOrder = 1;
+      turntable.add(chamber);
 
-        const pane = new THREE.Mesh(glassGeometry, glassMaterial);
-        pane.raycast = () => {};
-        pane.position.copy(facePosition).addScaledVector(new THREE.Vector3(...face.normal), 0.018);
-        pane.rotation.copy(faceRotation);
-        pane.renderOrder = 2;
-        turntable.add(pane);
-      });
+      const pane = new THREE.Mesh(glassGeometry, glassMaterial);
+      pane.raycast = () => {};
+      pane.renderOrder = 2;
+      turntable.add(pane);
 
-      const iconPlane = new THREE.Mesh(iconGeometry, iconMaterial);
-      iconPlane.raycast = () => {};
-      iconPlane.position.set(0, 0, 0.421);
-      iconPlane.renderOrder = 3;
-      turntable.add(iconPlane);
+      const frontIcon = new THREE.Mesh(iconGeometry, iconMaterial);
+      frontIcon.position.set(0, 0, 0.428);
+      frontIcon.renderOrder = 3;
+      frontIcon.raycast = () => {};
+      turntable.add(frontIcon);
+      const sideIcon = new THREE.Mesh(iconGeometry, iconMaterial);
+      sideIcon.position.set(0.428, 0, 0);
+      sideIcon.rotation.y = Math.PI / 2;
+      sideIcon.renderOrder = 3;
+      sideIcon.raycast = () => {};
+      turntable.add(sideIcon);
+      const topIcon = new THREE.Mesh(iconGeometry, iconMaterial);
+      topIcon.position.set(0, 0.428, 0);
+      topIcon.rotation.x = -Math.PI / 2;
+      topIcon.renderOrder = 3;
+      topIcon.raycast = () => {};
+      turntable.add(topIcon);
 
       const hitbox = mountedHitboxes[index];
       if (hitbox) {
@@ -670,8 +613,7 @@ export default function ObsidianSkillCubes({
     const scratch = projectionScratch.current;
     const camera = state.camera;
 
-    if (sharedOpacityMaterials.current.length > 0) sharedOpacityMaterials.current[0].opacity = visibleOpacity;
-    if (sharedOpacityMaterials.current.length > 1) sharedOpacityMaterials.current[1].opacity = 0.08 * visibleOpacity;
+    if (sharedOpacityMaterials.current.length > 0) sharedOpacityMaterials.current[0].opacity = 0.16 * visibleOpacity;
     if (scratch) {
       camera.updateMatrixWorld();
       camera.getWorldPosition(scratch.cameraPosition);
@@ -730,8 +672,10 @@ export default function ObsidianSkillCubes({
 
       if (active && !visual.lastActive) visual.spinTarget = visual.spinAngle + Math.PI * 2;
       const spring = active ? 13 : 2.2;
-      visual.rotationVelocity.x += (-visual.turntable.rotation.x * spring - visual.rotationVelocity.x * (active ? 5.2 : 2.8)) * delta;
-      visual.rotationVelocity.z += (-visual.turntable.rotation.z * spring - visual.rotationVelocity.z * (active ? 5.2 : 2.8)) * delta;
+      const heroPitch = active ? 0.16 + Math.sin(t * 0.72) * 0.012 : 0;
+      const heroRoll = active ? Math.sin(t * 0.58) * 0.018 : 0;
+      visual.rotationVelocity.x += (heroPitch - visual.turntable.rotation.x) * spring * delta - visual.rotationVelocity.x * (active ? 5.2 : 2.8) * delta;
+      visual.rotationVelocity.z += (heroRoll - visual.turntable.rotation.z) * spring * delta - visual.rotationVelocity.z * (active ? 5.2 : 2.8) * delta;
       visual.turntable.rotation.x += visual.rotationVelocity.x * delta + (active ? 0 : config.selfRot[0]);
       visual.turntable.rotation.z += visual.rotationVelocity.z * delta + (active ? 0 : config.selfRot[2]);
       const spinAcceleration = (visual.spinTarget - visual.spinAngle) * 34 - visual.spinVelocity * 11;
@@ -742,9 +686,9 @@ export default function ObsidianSkillCubes({
         visual.spinVelocity = 0;
         visual.spinTarget = 0;
       }
-      visual.turntable.rotation.y = visual.spinAngle + (active ? 0 : config.selfRot[1]);
+      visual.turntable.rotation.y = visual.spinAngle + (active ? 0.44 + Math.sin(t * 0.52) * 0.018 : config.selfRot[1]);
 
-      const expansion = active ? 0.125 : 0;
+      const expansion = active ? 0.06 : 0;
       visual.expansion = THREE.MathUtils.damp(visual.expansion, expansion, 8, delta);
       for (let clampIndex = 0; clampIndex < visual.clamps.length; clampIndex += 1) {
         const clamp = visual.clamps[clampIndex];
