@@ -34,8 +34,8 @@ function smoothstep(edge0: number, edge1: number, value: number) {
   return t * t * (3 - 2 * t);
 }
 
-const ACT_THREE_EXIT_START = 0.79;
-const ACT_THREE_EXIT_END = 0.82;
+const ACT_THREE_EXIT_START = 0.74;
+const ACT_THREE_EXIT_END = 0.825;
 
 interface SceneProps {
   scrollProgress: number;
@@ -54,6 +54,7 @@ function SceneLights({
   powerUpValues,
   isPowerUpActive,
   laptopBoundaryFade,
+  floorBoundaryFade,
   isProjectCore,
   isActFive,
   isActSix,
@@ -61,13 +62,14 @@ function SceneLights({
   powerUpValues?: PowerUpStageValues;
   isPowerUpActive?: boolean;
   laptopBoundaryFade: number;
+  floorBoundaryFade: number;
   isProjectCore: boolean;
   isActFive: boolean;
   isActSix: boolean;
 }) {
   // Smooth multipliers — direct JSX calculation, no useFrame mutation hacks
   const s = isPowerUpActive && powerUpValues ? powerUpValues.sceneOpacity : 1;
-  const f = isPowerUpActive && powerUpValues ? powerUpValues.floorOpacity : 1;
+  const f = (isPowerUpActive && powerUpValues ? powerUpValues.floorOpacity : 1) * floorBoundaryFade;
   const fl = isPowerUpActive && powerUpValues ? powerUpValues.floorFlicker : 1;
   const l = (isPowerUpActive && powerUpValues ? powerUpValues.laptopOpacity : 1) * laptopBoundaryFade;
   const st = isPowerUpActive && powerUpValues ? powerUpValues.starsOpacity : 1;
@@ -143,7 +145,8 @@ export default function Scene({
   const showCubes = !isPowerUpActive || (powerUpValues && powerUpValues.cubesOpacity > 0.0001);
   // Keep the laptop unchanged through Act II, then dissolve it across the
   // handoff instead of dropping its entire group at the Act III boundary.
-  const laptopBoundaryFade = 1 - smoothstep(0.54, 0.66, scrollProgress);
+  const laptopBoundaryFade = 1 - smoothstep(0.515, 0.545, scrollProgress);
+  const floorBoundaryFade = 1 - smoothstep(0.515, 0.545, scrollProgress);
   const showLegacyGlobe = scrollProgress < 0.55 || scrollProgress > 0.85;
 
   // During the wormhole, the normal reveal never gets a frame. The model appears
@@ -221,6 +224,7 @@ export default function Scene({
           powerUpValues={powerUpValues}
           isPowerUpActive={isPowerUpActive}
           laptopBoundaryFade={laptopBoundaryFade}
+          floorBoundaryFade={floorBoundaryFade}
           isProjectCore={isInsideProjectCore}
           isActFive={isActFive}
           isActSix={isActSix}
@@ -259,7 +263,7 @@ export default function Scene({
 
           <group visible={showCubes && !isActFive && !isActSix && (!actFourOwnsScene || actThreeExitOpacity > 0.005)}>
             <ObsidianSkillCubes
-              mode={scrollProgress >= 0.55 && scrollProgress <= 0.82 ? "showcase" : "ambient"}
+              mode={scrollProgress >= 0.55 && scrollProgress <= 0.825 ? "showcase" : "ambient"}
               cubesOpacity={cubesOpacity}
               scrollProgress={scrollProgress}
               actFourPhase={actFourPhase}
@@ -294,7 +298,7 @@ export default function Scene({
           </group>
 
           <group visible={showFloor && scrollProgress < 0.55 && !actFourOwnsScene && !isActFive && !isActSix}>
-            <NeonGrid floorOpacity={floorOpacity} />
+            <NeonGrid floorOpacity={floorOpacity * floorBoundaryFade} />
             <FloorRings />
           </group>
 

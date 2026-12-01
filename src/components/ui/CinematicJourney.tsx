@@ -35,7 +35,7 @@ function TimeSliceProjectMark({ index }: { index: number }) {
 const chapters: { id: ChapterId; act: string; label: string; range: [number, number]; holdUntilEnd?: boolean; persistAtEnd?: boolean }[] = [
   { id: "hero", act: "ACT I", label: "Hero", range: [0.0, 0.17] },
   { id: "laptop", act: "ACT II", label: "About", range: [0.18, 0.54] },
-  { id: "skills", act: "ACT III", label: "Skills", range: [0.55, 0.82] },
+  { id: "skills", act: "ACT III", label: "Skills", range: [0.55, 0.825] },
   { id: "projects", act: "ACT IV", label: "Projects", range: [0.825, 0.9] },
   { id: "journey", act: "ACT V", label: "Education", range: [0.89, 0.99], holdUntilEnd: true },
   // Let the galaxy finish its camera-led reveal before Contact arrives, keeping
@@ -299,21 +299,42 @@ const CUBE_SKILL_MODULES: readonly {
 
 function SkillsChapter({
   presence,
+  exitProgress,
   activeModule,
   onSelectModule,
 }: {
   presence: number;
+  exitProgress: number;
   activeModule: CubeModuleId;
   onSelectModule: (module: CubeModuleId) => void;
 }) {
   const activeEntry = CUBE_SKILL_MODULES.find((entry) => entry.id === activeModule) ?? CUBE_SKILL_MODULES[0];
+  const [copyState, setCopyState] = useState({ current: activeEntry, outgoing: null as (typeof CUBE_SKILL_MODULES)[number] | null, settled: true });
+  const currentCopyRef = useRef(copyState.current);
+
+  useEffect(() => {
+    if (currentCopyRef.current.id === activeEntry.id) return;
+    const previousEntry = currentCopyRef.current;
+    currentCopyRef.current = activeEntry;
+    setCopyState({ current: activeEntry, outgoing: previousEntry, settled: false });
+    const frame = window.requestAnimationFrame(() => {
+      setCopyState((state) => state.current.id === activeEntry.id ? { ...state, settled: true } : state);
+    });
+    const timeout = window.setTimeout(() => {
+      setCopyState((state) => state.current.id === activeEntry.id ? { ...state, outgoing: null } : state);
+    }, 220);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+    };
+  }, [activeEntry]);
 
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"
       data-act-three-skills
       aria-hidden={presence <= 0.001}
-      style={{ opacity: presence, transition: "opacity 140ms linear", pointerEvents: presence > 0.001 ? "auto" : "none" }}
+      style={{ opacity: presence, transform: `translate3d(0, ${exitProgress * 14}px, 0)`, transition: "opacity 140ms linear, transform 180ms ease-out", pointerEvents: presence > 0.001 && exitProgress < 0.3 ? "auto" : "none" }}
     >
       <div className="absolute left-[4vw] top-[6vh] w-[min(28vw,26rem)]">
         <Kicker act="ACT III" label="Skill Systems" className="mb-2" />
@@ -323,20 +344,26 @@ function SkillsChapter({
 
       <aside
         className="act-three-editorial"
-        style={{ "--act-three-accent": activeEntry.color, pointerEvents: presence > 0.001 ? "auto" : "none" } as React.CSSProperties}
+        style={{ "--act-three-accent": activeEntry.color, pointerEvents: presence > 0.001 && exitProgress < 0.3 ? "auto" : "none", display: "grid" } as React.CSSProperties}
         aria-label={`${activeEntry.number} ${activeEntry.title}`}
       >
-        <div key={activeEntry.id} className="act-three-editorial-copy">
-          <p className="act-three-editorial-kicker" style={{ color: activeEntry.color }}>{activeEntry.number} {"//"} {activeEntry.title}</p>
-          <p className="act-three-editorial-description">{activeEntry.description}</p>
-          <div className="act-three-editorial-skills" aria-label="Technology stack">
-            {activeEntry.skills.map((skill) => <span key={skill}>{skill}</span>)}
+        {[copyState.outgoing, copyState.current].map((entry) => entry && (
+          <div
+            key={entry.id}
+            className="act-three-editorial-copy"
+            style={{ animation: "none", gridArea: "1 / 1", opacity: entry.id === copyState.current.id ? Number(copyState.settled) : Number(!copyState.settled), transform: entry.id === copyState.current.id ? (copyState.settled ? "translateY(0)" : "translateY(5px)") : "translateY(-4px)", transition: "opacity 180ms ease, transform 180ms ease" }}
+          >
+            <p className="act-three-editorial-kicker" style={{ color: entry.color }}>{entry.number} {"//"} {entry.title}</p>
+            <p className="act-three-editorial-description">{entry.description}</p>
+            <div className="act-three-editorial-skills" aria-label="Technology stack">
+              {entry.skills.map((skill) => <span key={skill}>{skill}</span>)}
+            </div>
+            <p className="act-three-editorial-proof" style={{ color: entry.color }}>{entry.proof}</p>
           </div>
-          <p className="act-three-editorial-proof" style={{ color: activeEntry.color }}>{activeEntry.proof}</p>
-        </div>
+        ))}
       </aside>
 
-      <nav className="act-three-selector" aria-label="Select skill module" style={{ pointerEvents: presence > 0.001 ? "auto" : "none" }}>
+      <nav className="act-three-selector" aria-label="Select skill module" style={{ pointerEvents: presence > 0.001 && exitProgress < 0.001 ? "auto" : "none" }}>
         {CUBE_SKILL_MODULES.map((entry) => (
           <button
             key={entry.id}
@@ -806,7 +833,7 @@ export default function CinematicJourney({
   const [actFourWarpProgress, setActFourWarpProgress] = useState(0);
   const actFourWarpStartedAt = useRef<number | null>(null);
   const [actFourExitProgress, setActFourExitProgress] = useState(0);
-  const actThreeStep = Math.min(3, Math.floor(clamp((scrollProgress - 0.55) / 0.24) * 4));
+  const actThreeStep = Math.min(3, Math.floor(clamp((scrollProgress - 0.55) / (0.74 - 0.55)) * 4));
   const previousActThreeStep = useRef(actThreeStep);
 
   useEffect(() => {
@@ -924,7 +951,12 @@ export default function CinematicJourney({
     : Math.max(states.journey.presence, smoothstep(0, 0.05, actFiveProgress))
       * (1 - smoothstep(ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit, scrollProgress));
   const activeSkillModule = hoveredCube ?? selectedCube ?? CUBE_SKILL_MODULES[actThreeStep].id;
-  const skillsPresence = actFourPhase === "act3" ? states.skills.presence : 0;
+  const actThreeExitProgress = clamp((scrollProgress - 0.74) / (0.825 - 0.74));
+  const actThreeExitUiFade = 1 - smoothstep(0, 0.3, actThreeExitProgress);
+  const skillsChapterReveal = smoothstep(0.55, 0.60, scrollProgress);
+  const skillsPresence = actFourPhase === "act3"
+    ? Math.max(states.skills.presence, skillsChapterReveal) * actThreeExitUiFade
+    : 0;
   const entryIrisProgress = actFourWarpProgress;
   // Peak 120ms earlier than the old 0.75 cutover, before the tunnel's open end.
   const entryBloomRise = smoothstep(entryIrisProgress, 0.645, 0.695);
@@ -944,6 +976,7 @@ export default function CinematicJourney({
       <ActTwoAboutWorld presence={states.laptop.presence} progress={states.laptop.progress} />
       <SkillsChapter
         presence={skillsPresence}
+        exitProgress={actThreeExitProgress}
         activeModule={activeSkillModule}
         onSelectModule={(module) => window.dispatchEvent(new CustomEvent("cube-showcase-active", { detail: { role: module } }))}
       />
