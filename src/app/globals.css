@@ -804,45 +804,117 @@ body {
   animation: inside-core-pulse 3.6s ease-in-out infinite;
 }
 
-.skill-vault-field {
-  background:
-    radial-gradient(ellipse at 50% 48%, rgba(142, 0, 25, 0.46), transparent 24rem),
-    radial-gradient(ellipse at 10% 80%, rgba(255, 23, 68, 0.12), transparent 25rem),
-    radial-gradient(ellipse at 90% 12%, rgba(255, 255, 255, 0.055), transparent 24rem),
-    linear-gradient(118deg, rgba(5, 1, 2, 0.62) 0%, rgba(18, 1, 5, 0.72) 46%, rgba(5, 1, 2, 0.62) 100%);
-  opacity: 0.78;
-  animation: skill-vault-drift 12s ease-in-out infinite alternate;
+.act-three-editorial {
+  position: absolute;
+  top: 50%;
+  right: 14vw;
+  width: 20vw;
+  max-width: 24rem;
+  padding: 1rem 0 1rem 1.5rem;
+  transform: translateY(-50%);
 }
 
-.skill-vault-grain {
-  opacity: 0.26;
-  mix-blend-mode: screen;
-  background:
-    repeating-linear-gradient(104deg, transparent 0 54px, rgba(255, 255, 255, 0.028) 55px 56px, transparent 57px 112px),
-    radial-gradient(circle at 25% 22%, rgba(255, 23, 68, 0.36) 0 1px, transparent 1.5px),
-    radial-gradient(circle at 74% 71%, rgba(255, 255, 255, 0.26) 0 1px, transparent 1.5px);
-  background-size: 340px 240px, 92px 92px, 128px 128px;
-  mask-image: radial-gradient(ellipse at 50% 50%, black 0 58%, transparent 96%);
-  animation: skill-vault-grain-shift 16s linear infinite;
+.act-three-editorial::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: linear-gradient(to bottom, var(--act-three-accent), #f2481b 36%, #ff8c1a 68%, #ffbe45);
+  content: "";
+  transition: background-color 180ms ease;
 }
 
-@keyframes skill-vault-drift {
+.act-three-editorial-copy {
+  animation: act-three-copy-in 180ms ease-out both;
+}
+
+.act-three-editorial-kicker {
+  margin: 0;
+  font: 600 0.78rem/1.4 var(--font-jetbrains-mono), monospace;
+  letter-spacing: 0.16em;
+}
+
+.act-three-editorial-description {
+  max-width: 34rem;
+  margin: 0.85rem 0 1rem;
+  color: rgba(238, 235, 232, 0.78);
+  font-size: clamp(0.95rem, 1.15vw, 1.2rem);
+  line-height: 1.55;
+}
+
+.act-three-editorial-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.9rem;
+  color: rgba(226, 224, 222, 0.76);
+  font: 500 0.67rem/1.7 var(--font-jetbrains-mono), monospace;
+  letter-spacing: 0.04em;
+}
+
+.act-three-editorial-skills span + span::before {
+  content: "·";
+  margin-right: 0.9rem;
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.act-three-editorial-proof {
+  margin: 1.2rem 0 0;
+  font: 600 0.62rem/1.6 var(--font-jetbrains-mono), monospace;
+  letter-spacing: 0.1em;
+}
+
+.act-three-selector {
+  position: absolute;
+  bottom: 4.2vh;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: clamp(1rem, 2.2vw, 2.4rem);
+  transform: translateX(-50%);
+}
+
+.act-three-selector button {
+  position: relative;
+  min-width: 2.3rem;
+  padding: 0.55rem 0.15rem;
+  color: rgba(218, 215, 212, 0.52);
+  font: 600 0.75rem/1 var(--font-jetbrains-mono), monospace;
+  letter-spacing: 0.08em;
+  transition: color 180ms ease, transform 180ms ease;
+}
+
+.act-three-selector button::after {
+  position: absolute;
+  right: 0.15rem;
+  bottom: 0;
+  left: 0.15rem;
+  height: 1px;
+  background: var(--module-accent);
+  content: "";
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 180ms ease;
+}
+
+.act-three-selector button:hover,
+.act-three-selector button.is-active {
+  color: var(--module-accent);
+  transform: translateY(-2px);
+}
+
+.act-three-selector button.is-active::after {
+  transform: scaleX(1);
+}
+
+@keyframes act-three-copy-in {
   from {
-    background-position: 50% 50%, 10% 80%, 90% 12%, 0 0;
-    transform: scale(1);
+    opacity: 0;
+    transform: translateY(9px);
   }
   to {
-    background-position: 47% 54%, 16% 72%, 84% 18%, 100% 0;
-    transform: scale(1.025);
-  }
-}
-
-@keyframes skill-vault-grain-shift {
-  from {
-    background-position: 0 0, 0 0, 0 0;
-  }
-  to {
-    background-position: 340px 240px, 92px 92px, -128px 128px;
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

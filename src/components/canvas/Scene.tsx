@@ -14,7 +14,7 @@ import DeepSpaceGlobe from "./DeepSpaceGlobe";
 import VolumetricRays from "./VolumetricRays";
 import MagneticParticles from "./MagneticParticles";
 import FloatingHexParticles from "./FloatingHexParticles";
-import TechCubes from "./TechCubes";
+import ObsidianSkillCubes from "./ObsidianSkillCubes";
 import FloatingLaptop from "./FloatingLaptop";
 import WormholeLaptopEntry from "./WormholeLaptopEntry";
 import ActOneHoloFX from "./ActOneHoloFX";
@@ -33,6 +33,9 @@ function smoothstep(edge0: number, edge1: number, value: number) {
   const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
 }
+
+const ACT_THREE_EXIT_START = 0.79;
+const ACT_THREE_EXIT_END = 0.82;
 
 interface SceneProps {
   scrollProgress: number;
@@ -68,7 +71,6 @@ function SceneLights({
   const fl = isPowerUpActive && powerUpValues ? powerUpValues.floorFlicker : 1;
   const l = (isPowerUpActive && powerUpValues ? powerUpValues.laptopOpacity : 1) * laptopBoundaryFade;
   const st = isPowerUpActive && powerUpValues ? powerUpValues.starsOpacity : 1;
-  const c = isPowerUpActive && powerUpValues ? powerUpValues.cubesOpacity : 1;
   const g = isPowerUpActive && powerUpValues ? powerUpValues.globeOpacity : 1;
   const exteriorLight = isProjectCore || isActFive || isActSix ? 0.08 : 1;
 
@@ -100,8 +102,6 @@ function SceneLights({
       <pointLight position={[4.5, 2.5, -8]} intensity={3.5 * g * exteriorLight} color="#ff1744" distance={25} decay={2} />
       <pointLight position={[4.5, 0.5, -8]} intensity={2.0 * g * exteriorLight} color="#800010" distance={20} decay={2} />
 
-      {/* Cube accent light */}
-      <pointLight position={[-1, 2, -2]} intensity={0.8 * c * exteriorLight} color="#ff1744" distance={15} decay={2} />
     </>
   );
 }
@@ -157,6 +157,7 @@ export default function Scene({
   const globeOpacity = powerUpValues?.globeOpacity ?? 1;
   const laptopOpacity = powerUpValues?.laptopOpacity ?? 1;
   const cubesOpacity = powerUpValues?.cubesOpacity ?? 1;
+  const actThreeExitOpacity = 1 - smoothstep(ACT_THREE_EXIT_START, ACT_THREE_EXIT_END, scrollProgress);
   const hologramVisible = powerUpStage === "ui" || powerUpStage === "complete" || (!isPowerUpActive && !wormholeActive);
   const skillVaultStrength = smoothstep(0.55, 0.62, scrollProgress) * (1 - smoothstep(0.80, 0.85, scrollProgress));
   const exteriorStrength = 1 - skillVaultStrength;
@@ -256,8 +257,13 @@ export default function Scene({
           {!actFourOwnsScene && !isActFive && !isActSix && <MagneticParticles />}
           {!actFourOwnsScene && !isActFive && !isActSix && <FloatingHexParticles />}
 
-          <group visible={showCubes && !actFourOwnsScene && !isActFive && !isActSix}>
-            <TechCubes cubesOpacity={cubesOpacity} scrollProgress={scrollProgress} actFourPhase={actFourPhase} />
+          <group visible={showCubes && !isActFive && !isActSix && (!actFourOwnsScene || actThreeExitOpacity > 0.005)}>
+            <ObsidianSkillCubes
+              mode={scrollProgress >= 0.55 && scrollProgress <= 0.82 ? "showcase" : "ambient"}
+              cubesOpacity={cubesOpacity}
+              scrollProgress={scrollProgress}
+              actFourPhase={actFourPhase}
+            />
           </group>
 
           {/* Wormhole entry effects — only renders when active */}

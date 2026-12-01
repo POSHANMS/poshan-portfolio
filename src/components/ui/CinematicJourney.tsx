@@ -8,7 +8,7 @@ import {
   Mail,
   Radio,
 } from "lucide-react";
-import { PROFILE, PROJECTS, RESUME_SUMMARY, SKILL_GROUPS, STATS } from "@/utils/constants";
+import { PROFILE, PROJECTS, RESUME_SUMMARY, STATS } from "@/utils/constants";
 import { sendContactMessage } from "@/lib/contactDelivery";
 import HoldToWarp from "./HoldToWarp";
 import type { ActFourPhase } from "@/types/actFour";
@@ -280,201 +280,77 @@ function ActTwoAboutWorld({ presence, progress }: { presence: number; progress: 
   );
 }
 
-type CubeModuleId = "INTERFACE" | "RUNTIME" | "SYSTEMS" | "DATA";
-type CubeHoverTarget = { role: CubeModuleId; x: number; y: number };
+type CubeModuleId = "SYSTEMS" | "RUNTIME" | "INTERFACE" | "DATA";
 
-const CUBE_SKILL_MODULES: Record<CubeModuleId, {
+const CUBE_SKILL_MODULES: readonly {
+  id: CubeModuleId;
+  number: string;
   title: string;
+  color: string;
   description: string;
-  groups: { label: string; skills: readonly string[] }[];
-}> = {
-  INTERFACE: {
-    title: "Interface Module",
-    description: "The surfaces people see and use.",
-    groups: [
-      { label: SKILL_GROUPS[1][0], skills: SKILL_GROUPS[1][1] },
-      { label: SKILL_GROUPS[6][0], skills: SKILL_GROUPS[6][1] },
-    ],
-  },
-  RUNTIME: {
-    title: "Runtime Module",
-    description: "The services that make software respond in real time.",
-    groups: [
-      { label: SKILL_GROUPS[2][0], skills: SKILL_GROUPS[2][1] },
-      { label: SKILL_GROUPS[4][0], skills: SKILL_GROUPS[4][1] },
-    ],
-  },
-  SYSTEMS: {
-    title: "Systems Module",
-    description: "The logic, models, and foundations behind the build.",
-    groups: [
-      { label: SKILL_GROUPS[0][0], skills: SKILL_GROUPS[0][1] },
-      { label: SKILL_GROUPS[5][0], skills: SKILL_GROUPS[5][1] },
-      { label: SKILL_GROUPS[10][0], skills: SKILL_GROUPS[10][1] },
-      { label: SKILL_GROUPS[11][0], skills: SKILL_GROUPS[11][1] },
-    ],
-  },
-  DATA: {
-    title: "Data Module",
-    description: "Where information is stored, shipped, protected, and observed.",
-    groups: [
-      { label: SKILL_GROUPS[3][0], skills: SKILL_GROUPS[3][1] },
-      { label: SKILL_GROUPS[7][0], skills: SKILL_GROUPS[7][1] },
-      { label: SKILL_GROUPS[8][0], skills: SKILL_GROUPS[8][1] },
-      { label: SKILL_GROUPS[9][0], skills: SKILL_GROUPS[9][1] },
-    ],
-  },
-};
-
-const SKILL_CONNECTIONS: Partial<Record<string, readonly string[]>> = {
-  "React (18)": ["Next.js", "Framer Motion", "Tailwind CSS", "Leaflet.js"],
-  "Next.js": ["React (18)", "TypeScript", "Vercel", "Tailwind CSS"],
-  Python: ["Flask", "SQLAlchemy", "Scikit-learn", "Google ADK"],
-  JavaScript: ["React (18)", "Node.js", "Express", "Socket.io"],
-  TypeScript: ["Next.js", "React (18)", "Vite", "Framer Motion"],
-  Java: ["Spring Boot", "OOP", "DSA", "REST APIs"],
-  SQL: ["PostgreSQL", "MySQL", "SQLite3", "SQLAlchemy"],
-  Flask: ["Python", "SQLAlchemy", "REST APIs", "Flask-based ML integration (HealthGPT)"],
-  "Node.js": ["JavaScript", "Express", "Socket.io", "JWT"],
-  PostgreSQL: ["SQL", "Redis", "Docker", "Vercel"],
-  MongoDB: ["Express", "Node.js", "Cloudinary", "JWT"],
-  Docker: ["Git", "GitHub", "Vercel", "Railway"],
-  "Google ADK": ["Gemini", "Flask", "Python", "Model training & evaluation"],
-};
-
-function CubeHoverPanel({ module, onPanelHoverChange }: { module: CubeModuleId | null; onPanelHoverChange: (hovered: boolean) => void }) {
-  const details = module ? CUBE_SKILL_MODULES[module] : null;
-  const [focusedSkill, setFocusedSkill] = useState<string | null>(null);
-  const relatedSkills = focusedSkill ? SKILL_CONNECTIONS[focusedSkill] ?? [] : [];
-
-  useEffect(() => {
-    setFocusedSkill(details?.groups[0]?.skills[0] ?? null);
-  }, [details]);
-
-  return (
-    <aside
-      className="absolute right-3 top-[8vh] z-30 w-[min(24rem,calc(100vw-1.5rem))] border border-[#ff6b7f]/65 bg-[#0a0104]/82 p-4 shadow-[0_0_56px_rgba(255,23,68,0.22)] backdrop-blur-xl md:right-8 md:top-[11vh] md:w-[min(28rem,36vw)] md:p-5"
-      style={{
-        opacity: details ? 1 : 0,
-        pointerEvents: details ? "auto" : "none",
-        transform: `translate3d(${details ? 0 : 22}px, ${details ? 0 : -8}px, 0)`,
-        filter: `blur(${details ? 0 : 3}px)`,
-        transition: "opacity 180ms ease, transform 240ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease",
-      }}
-      onMouseEnter={() => onPanelHoverChange(true)}
-      onMouseLeave={() => onPanelHoverChange(false)}
-      aria-hidden={!details}
-    >
-      {details && (
-        <>
-          <div className="mb-4 flex items-start justify-between border-b border-[#ff6b7f]/35 pb-3">
-            <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.26em] text-[#ff8a98]">Skill artifact open</p>
-              <h3 className="mt-2 text-2xl font-black uppercase leading-none text-white">{details.title}</h3>
-            </div>
-            <span className="mt-1 h-2.5 w-2.5 bg-white shadow-[0_0_18px_rgba(255,255,255,0.86)]" />
-          </div>
-          <p className="mb-4 text-sm leading-6 text-white/76">{details.description}</p>
-          <div className="max-h-[38vh] space-y-3 overflow-y-auto pr-1">
-            {details.groups.map((group) => (
-              <section key={group.label}>
-                <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.2em] text-[#ff7890]">{group.label}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {group.skills.map((skill) => (
-                    <button
-                      key={skill}
-                      type="button"
-                      onMouseEnter={() => setFocusedSkill(skill)}
-                      onFocus={() => setFocusedSkill(skill)}
-                      className={`border px-2 py-1 font-mono text-[10px] leading-4 transition ${focusedSkill === skill ? "border-[#ff7185] bg-[#ff1744]/22 text-white shadow-[0_0_16px_rgba(255,23,68,0.22)]" : "border-white/18 bg-white/[0.06] text-white/76 hover:border-[#ff7185]/70 hover:text-white"}`}
-                    >
-                      {skill}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-          <div className="mt-4 border-t border-white/12 pt-3">
-            <p className="font-mono text-[9px] uppercase tracking-[0.2em] text-[#ff8a98]">{focusedSkill ?? "Skill context"}</p>
-            <div className="mt-2 flex min-h-7 flex-wrap items-center gap-1.5">
-              {relatedSkills.length > 0 ? relatedSkills.map((skill) => (
-                <span key={skill} className="border border-[#ff6b7f]/35 bg-[#ff1744]/10 px-2 py-1 font-mono text-[9px] text-white/86">{skill}</span>
-              )) : <span className="font-mono text-[10px] text-white/46">Part of the {details.title.toLowerCase()}.</span>}
-            </div>
-          </div>
-        </>
-      )}
-    </aside>
-  );
-}
+  skills: readonly string[];
+  proof: string;
+}[] = [
+  { id: "SYSTEMS", number: "01", title: "SYSTEMS & AI", color: "#E6192E", description: "Multi-agent AI workflows, diagnostic ML pipelines, and backend intelligence.", skills: ["Python", "Google ADK", "Gemini", "FastMCP", "TensorFlow", "XGBoost", "Scikit-learn"], proof: "PROVEN IN → ZAMINSAATHI · HEALTHGPT" },
+  { id: "RUNTIME", number: "02", title: "BACKEND & APIS", color: "#F2481B", description: "High-throughput REST services, realtime sockets, and clean auth architecture.", skills: ["Flask", "Node.js", "Express", "REST APIs", "Socket.io", "JWT", "SQLAlchemy"], proof: "PROVEN IN → FINDIT · NOTEFLASH · HOSTEL MS" },
+  { id: "INTERFACE", number: "03", title: "FRONTEND & 3D", color: "#FF8C1A", description: "Interactive React interfaces, scroll-driven WebGL scenes, and responsive UI.", skills: ["React", "TypeScript", "Next.js", "Three.js", "Framer Motion", "Leaflet", "Tailwind"], proof: "PROVEN IN → FINDIT · 3D PORTFOLIO" },
+  { id: "DATA", number: "04", title: "DATA & INFRA", color: "#FFBE45", description: "Relational data modeling, caching layers, cloud storage, and deployment.", skills: ["PostgreSQL", "Supabase", "MySQL", "Redis", "SQLite3", "Docker", "Cloudinary"], proof: "PROVEN IN → FINDIT · ZAMINSAATHI · NOTEFLASH" },
+];
 
 function SkillsChapter({
   presence,
-  progress,
-  hoveredCube,
-  cubeTargets,
-  onCubeHoverChange,
-  onPanelHoverChange,
+  activeModule,
+  onSelectModule,
 }: {
   presence: number;
-  progress: number;
-  hoveredCube: CubeModuleId | null;
-  cubeTargets: Partial<Record<CubeModuleId, CubeHoverTarget>>;
-  onCubeHoverChange: (module: CubeModuleId | null) => void;
-  onPanelHoverChange: (hovered: boolean) => void;
+  activeModule: CubeModuleId;
+  onSelectModule: (module: CubeModuleId) => void;
 }) {
-  const reveal = smoothstep(0.02, 0.2, progress);
-  const cubeHitAreas: CubeModuleId[] = ["INTERFACE", "RUNTIME", "SYSTEMS", "DATA"];
+  const activeEntry = CUBE_SKILL_MODULES.find((entry) => entry.id === activeModule) ?? CUBE_SKILL_MODULES[0];
 
   return (
     <div
       className="pointer-events-none absolute inset-0 overflow-hidden"
       data-act-three-skills
-      style={{
-        opacity: presence,
-        transform: `translateY(${(1 - presence) * 14}px)`,
-        filter: `blur(${(1 - presence) * 3}px)`,
-        transition: "opacity 160ms linear, transform 160ms linear, filter 160ms linear",
-      }}
+      aria-hidden={presence <= 0.001}
+      style={{ opacity: presence, transition: "opacity 140ms linear", pointerEvents: presence > 0.001 ? "auto" : "none" }}
     >
-      <div className="skill-vault-field absolute inset-0" />
-      <div className="skill-vault-grain absolute inset-0" />
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_50%,transparent_0%,rgba(2,0,1,0.24)_48%,rgba(0,0,0,0.82)_100%)]" />
-
-      <div className="absolute left-6 top-[9vh] w-[min(27rem,calc(100vw-3rem))] md:left-16" style={{ opacity: reveal }}>
-        <Kicker act="ACT III" label="Skill Vault" />
-        <h2 className="max-w-md text-4xl font-black uppercase leading-[0.9] text-white md:text-6xl">Skills,<br />assembled.</h2>
-        <p className="mt-4 max-w-xs text-sm leading-7 text-white/62">Four artifacts hold the tools behind the work. Hover one to inspect the stack.</p>
+      <div className="absolute left-[4vw] top-[6vh] w-[min(28vw,26rem)]">
+        <Kicker act="ACT III" label="Skill Systems" className="mb-2" />
+        <h2 className="max-w-full text-[clamp(2.4rem,3.8vw,4.5rem)] font-black uppercase leading-[0.82] text-white">Skills,<br />in depth.</h2>
+        <p className="mt-3 max-w-xs text-sm leading-6 text-white/62">Scroll to move through the stack, or select a module to inspect it.</p>
       </div>
 
-      <div className="absolute bottom-[11vh] left-16 hidden font-mono text-[10px] uppercase tracking-[0.24em] text-[#ffb0ba] lg:block" style={{ opacity: 0.42 + (hoveredCube ? 0.58 : 0) }}>
-        {hoveredCube ? "Artifact expanded" : "Hover an artifact to explore"}
-      </div>
+      <aside
+        className="act-three-editorial"
+        style={{ "--act-three-accent": activeEntry.color, pointerEvents: presence > 0.001 ? "auto" : "none" } as React.CSSProperties}
+        aria-label={`${activeEntry.number} ${activeEntry.title}`}
+      >
+        <div key={activeEntry.id} className="act-three-editorial-copy">
+          <p className="act-three-editorial-kicker" style={{ color: activeEntry.color }}>{activeEntry.number} {"//"} {activeEntry.title}</p>
+          <p className="act-three-editorial-description">{activeEntry.description}</p>
+          <div className="act-three-editorial-skills" aria-label="Technology stack">
+            {activeEntry.skills.map((skill) => <span key={skill}>{skill}</span>)}
+          </div>
+          <p className="act-three-editorial-proof" style={{ color: activeEntry.color }}>{activeEntry.proof}</p>
+        </div>
+      </aside>
 
-      {cubeHitAreas.map((module) => {
-        const target = cubeTargets[module];
-        return (
+      <nav className="act-three-selector" aria-label="Select skill module" style={{ pointerEvents: presence > 0.001 ? "auto" : "none" }}>
+        {CUBE_SKILL_MODULES.map((entry) => (
           <button
-            key={module}
+            key={entry.id}
             type="button"
-            aria-label={`Inspect ${CUBE_SKILL_MODULES[module].title}`}
-            className="pointer-events-auto absolute z-10 h-[clamp(10rem,15vw,18rem)] w-[clamp(10rem,15vw,18rem)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-transparent outline-none"
-            style={{
-              left: target ? `${target.x}%` : "-30%",
-              top: target ? `${target.y}%` : "-30%",
-              pointerEvents: target ? "auto" : "none",
-            }}
-            onMouseEnter={() => onCubeHoverChange(module)}
-            onMouseLeave={() => onCubeHoverChange(null)}
-            onFocus={() => onCubeHoverChange(module)}
-            onBlur={() => onCubeHoverChange(null)}
-            onClick={() => onCubeHoverChange(module)}
-          />
-        );
-      })}
-
-      <CubeHoverPanel module={hoveredCube} onPanelHoverChange={onPanelHoverChange} />
+            aria-label={`Show ${entry.number} ${entry.title}`}
+            aria-pressed={activeModule === entry.id}
+            className={activeModule === entry.id ? "is-active" : ""}
+            style={{ "--module-accent": entry.color } as React.CSSProperties}
+            onClick={() => onSelectModule(entry.id)}
+          >
+            {entry.number}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 }
@@ -926,13 +802,12 @@ export default function CinematicJourney({
   onActFourSelectProject: (index: number) => void;
 }) {
   const [hoveredCube, setHoveredCube] = useState<CubeModuleId | null>(null);
+  const [selectedCube, setSelectedCube] = useState<CubeModuleId | null>(null);
   const [actFourWarpProgress, setActFourWarpProgress] = useState(0);
   const actFourWarpStartedAt = useRef<number | null>(null);
   const [actFourExitProgress, setActFourExitProgress] = useState(0);
-  const [cubeTargets, setCubeTargets] = useState<Partial<Record<CubeModuleId, CubeHoverTarget>>>({});
-  const cubeTargetsRef = useRef<Partial<Record<CubeModuleId, CubeHoverTarget>>>({});
-  const cubeCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isHoveringCubePanel = useRef(false);
+  const actThreeStep = Math.min(3, Math.floor(clamp((scrollProgress - 0.55) / 0.24) * 4));
+  const previousActThreeStep = useRef(actThreeStep);
 
   useEffect(() => {
     const onExitProgress = (event: Event) => {
@@ -970,48 +845,39 @@ export default function CinematicJourney({
     return () => clearInterval(timer);
   }, [actFourPhase]);
 
-  const clearCubeCloseTimer = useCallback(() => {
-    if (cubeCloseTimer.current) {
-      clearTimeout(cubeCloseTimer.current);
-      cubeCloseTimer.current = null;
-    }
-  }, []);
-
-  const closeCubePanel = useCallback((delay = 650) => {
-    clearCubeCloseTimer();
-    cubeCloseTimer.current = setTimeout(() => setHoveredCube(null), delay);
-  }, [clearCubeCloseTimer]);
-
   useEffect(() => {
     const onCubeRelayHover = (event: Event) => {
       const detail = (event as CustomEvent<{ role: CubeModuleId | null }>).detail;
-      if (detail?.role) {
-        clearCubeCloseTimer();
-        setHoveredCube(detail.role);
-        return;
-      }
-
-      closeCubePanel();
+      setHoveredCube(detail?.role ?? null);
     };
-
+    const onCubeShowcaseActive = (event: Event) => {
+      const detail = (event as CustomEvent<{ role: CubeModuleId | null }>).detail;
+      setSelectedCube(detail?.role ?? null);
+      setHoveredCube(null);
+    };
     window.addEventListener("cube-relay-hover", onCubeRelayHover);
+    window.addEventListener("cube-showcase-active", onCubeShowcaseActive);
     return () => {
-      clearCubeCloseTimer();
       window.removeEventListener("cube-relay-hover", onCubeRelayHover);
+      window.removeEventListener("cube-showcase-active", onCubeShowcaseActive);
     };
-  }, [clearCubeCloseTimer, closeCubePanel]);
+  }, []);
 
   useEffect(() => {
-    const onCubeVaultTargets = (event: Event) => {
-      const targets = (event as CustomEvent<{ targets?: CubeHoverTarget[] }>).detail?.targets ?? [];
-      const nextTargets = Object.fromEntries(targets.map((target) => [target.role, target])) as Partial<Record<CubeModuleId, CubeHoverTarget>>;
-      cubeTargetsRef.current = nextTargets;
-      setCubeTargets(nextTargets);
-    };
+    if (previousActThreeStep.current !== actThreeStep) {
+      previousActThreeStep.current = actThreeStep;
+      setHoveredCube(null);
+      setSelectedCube(null);
+    }
+  }, [actThreeStep]);
 
-    window.addEventListener("cube-vault-targets", onCubeVaultTargets);
-    return () => window.removeEventListener("cube-vault-targets", onCubeVaultTargets);
-  }, []);
+  useEffect(() => {
+    if (actFourPhase !== "act3") {
+      setHoveredCube(null);
+      setSelectedCube(null);
+      document.body.style.cursor = "";
+    }
+  }, [actFourPhase]);
   const states = useMemo(
     () =>
       Object.fromEntries(
@@ -1043,53 +909,6 @@ export default function CinematicJourney({
     [scrollProgress],
   );
 
-  useEffect(() => {
-    if (activeChapter !== "skills") {
-      clearCubeCloseTimer();
-      setHoveredCube(null);
-    }
-  }, [activeChapter, clearCubeCloseTimer]);
-
-  useEffect(() => {
-    if (!visible || activeChapter !== "skills") return;
-
-    const hoverRadius = 16;
-    const cubeRoles: CubeModuleId[] = ["INTERFACE", "RUNTIME", "SYSTEMS", "DATA"];
-
-    const onViewportPointerMove = (event: PointerEvent) => {
-      if (isHoveringCubePanel.current || window.innerWidth === 0 || window.innerHeight === 0) return;
-
-      const pointer = {
-        x: (event.clientX / window.innerWidth) * 100,
-        y: (event.clientY / window.innerHeight) * 100,
-      };
-
-      const closest = cubeRoles.reduce<{ role: CubeModuleId; distance: number } | null>((best, role) => {
-        const target = cubeTargetsRef.current[role];
-        if (!target) return best;
-
-        const distance = Math.hypot(pointer.x - target.x, pointer.y - target.y);
-        return !best || distance < best.distance ? { role, distance } : best;
-      }, null);
-
-      if (closest && closest.distance <= hoverRadius) {
-        clearCubeCloseTimer();
-        setHoveredCube((current) => current === closest.role ? current : closest.role);
-        document.body.style.cursor = "pointer";
-        return;
-      }
-
-      document.body.style.cursor = "";
-      closeCubePanel();
-    };
-
-    window.addEventListener("pointermove", onViewportPointerMove, { passive: true });
-    return () => {
-      window.removeEventListener("pointermove", onViewportPointerMove);
-      document.body.style.cursor = "";
-    };
-  }, [activeChapter, clearCubeCloseTimer, closeCubePanel, visible]);
-
   if (!visible) return null;
 
   const actFourInterior = actFourPhase === "act4_warp_in" || actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
@@ -1104,6 +923,8 @@ export default function CinematicJourney({
     ? 1
     : Math.max(states.journey.presence, smoothstep(0, 0.05, actFiveProgress))
       * (1 - smoothstep(ACT_FIVE_TIMING.cameraExitStart, ACT_FIVE_TIMING.sceneExit, scrollProgress));
+  const activeSkillModule = hoveredCube ?? selectedCube ?? CUBE_SKILL_MODULES[actThreeStep].id;
+  const skillsPresence = actFourPhase === "act3" ? states.skills.presence : 0;
   const entryIrisProgress = actFourWarpProgress;
   // Peak 120ms earlier than the old 0.75 cutover, before the tunnel's open end.
   const entryBloomRise = smoothstep(entryIrisProgress, 0.645, 0.695);
@@ -1122,23 +943,9 @@ export default function CinematicJourney({
       <EnterLaptopCue scrollProgress={scrollProgress} />
       <ActTwoAboutWorld presence={states.laptop.presence} progress={states.laptop.progress} />
       <SkillsChapter
-        presence={states.skills.presence}
-        progress={states.skills.progress}
-        hoveredCube={hoveredCube}
-        cubeTargets={cubeTargets}
-        onCubeHoverChange={(module) => {
-          if (module) {
-            clearCubeCloseTimer();
-            setHoveredCube(module);
-          } else {
-            closeCubePanel();
-          }
-        }}
-        onPanelHoverChange={(isHovered) => {
-          isHoveringCubePanel.current = isHovered;
-          if (isHovered) clearCubeCloseTimer();
-          else closeCubePanel();
-        }}
+        presence={skillsPresence}
+        activeModule={activeSkillModule}
+        onSelectModule={(module) => window.dispatchEvent(new CustomEvent("cube-showcase-active", { detail: { role: module } }))}
       />
       <ProjectsChapter
         presence={actFourPhase === "act4_exterior" || actFourInterior ? 1 : states.projects.presence}
