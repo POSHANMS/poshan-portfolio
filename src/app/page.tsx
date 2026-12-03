@@ -107,12 +107,28 @@ export default function Home() {
       smoothWheel: true,
       wheelMultiplier: 1,
       touchMultiplier: 1.08,
+      virtualScroll: (data) => {
+        const progress = scrollProgressRef.current;
+        if (data.event.type === "wheel" && progress > 0.55 && progress < 0.77) {
+          data.deltaY = Math.max(-80, Math.min(80, data.deltaY));
+        }
+        return true;
+      },
     });
     lenisRef.current = lenis;
     const wheelOptions = lenis.options as typeof lenis.options & { wheelMultiplier: number };
     const updateActThreeWheelWeight = () => {
       const progress = scrollProgressRef.current;
-      wheelOptions.wheelMultiplier = progress >= 0.55 && progress <= 0.77 ? 0.46 : 1;
+      const ramp = (value: number) => value * value * (3 - 2 * value);
+      if (progress <= 0.54 || progress >= 0.82) {
+        wheelOptions.wheelMultiplier = 1;
+      } else if (progress < 0.55) {
+        wheelOptions.wheelMultiplier = 1 - 0.75 * ramp((progress - 0.54) / 0.01);
+      } else if (progress <= 0.77) {
+        wheelOptions.wheelMultiplier = 0.25;
+      } else {
+        wheelOptions.wheelMultiplier = 0.25 + 0.75 * ramp((progress - 0.77) / 0.05);
+      }
     };
     updateActThreeWheelWeight();
     document.addEventListener("wheel", updateActThreeWheelWeight, { capture: true, passive: true });

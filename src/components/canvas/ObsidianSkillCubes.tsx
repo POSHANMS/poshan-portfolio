@@ -548,6 +548,7 @@ export default function ObsidianSkillCubes({
         uTime: { value: 0 },
         uOpacity: { value: 0 },
         uPulse: { value: 1 },
+        uWarmth: { value: 0 },
       },
       vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
       fragmentShader: `
@@ -555,6 +556,7 @@ export default function ObsidianSkillCubes({
         uniform float uTime;
         uniform float uOpacity;
         uniform float uPulse;
+        uniform float uWarmth;
         varying vec2 vUv;
         void main() {
           vec2 p = (vUv - 0.5) * 2.0;
@@ -568,8 +570,8 @@ export default function ObsidianSkillCubes({
           float pulseRadius = mix(0.282, 0.445, uPulse);
           float ignition = exp(-pow((radius - pulseRadius) / 0.008, 2.0)) * (1.0 - uPulse);
           float edgeFade = 1.0 - smoothstep(0.39, 0.48, radius);
-          vec3 ringColor = mix(uColor, vec3(1.0), 0.45);
-          float energy = (core * 0.54 + hotLine * 0.2 + halo * 0.25 + pool + ignition * 0.52) * breath * edgeFade * uOpacity;
+          vec3 ringColor = mix(uColor, vec3(1.0), mix(0.45, 0.25, uWarmth));
+          float energy = (core * 0.54 + hotLine * 0.2 + halo * 0.25 + pool + ignition * 0.52) * breath * edgeFade * uOpacity * (1.0 + 0.2 * uWarmth);
           gl_FragColor = vec4(ringColor * (0.75 + core * 0.25 + ignition * 0.25), energy);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -680,13 +682,17 @@ export default function ObsidianSkillCubes({
         void main() {
           vec2 p = (vUv - 0.5) * 2.0;
           float r = length(p);
-          float core = exp(-r * r * 13.0);
-          float corona = exp(-pow((r - 0.24) * 12.0, 2.0));
-          float radialFade = 1.0 - smoothstep(0.68, 0.98, r);
+          float darkCore = 1.0 - smoothstep(0.135, 0.19, r);
+          float ring = exp(-pow((r - 0.27) / 0.034, 2.0));
+          float innerRim = exp(-pow((r - 0.205) / 0.026, 2.0));
+          float corona = exp(-pow((r - 0.29) / 0.105, 2.0));
+          float radialFade = 1.0 - smoothstep(0.58, 0.84, r);
           float pulse = 0.94 + 0.06 * sin(uTime * 1.15);
-          vec3 gold = mix(vec3(1.0, 0.47, 0.08), vec3(1.0, 0.88, 0.52), core);
-          float alpha = (core * 0.72 + corona * 0.28) * radialFade * uOpacity * pulse;
-          gl_FragColor = vec4(gold, alpha);
+          vec3 gold = mix(vec3(1.0, 0.36, 0.035), vec3(1.0, 0.76, 0.28), ring * 0.72 + innerRim * 0.2);
+          float ringEnergy = (ring * 0.82 + innerRim * 0.16 + corona * 0.14) * radialFade * pulse;
+          vec3 singularity = mix(gold, vec3(0.004, 0.003, 0.005), darkCore);
+          float alpha = max(ringEnergy, darkCore * 0.2) * uOpacity;
+          gl_FragColor = vec4(singularity, alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }
@@ -694,7 +700,7 @@ export default function ObsidianSkillCubes({
       transparent: true,
       depthTest: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
       toneMapped: true,
     });
@@ -1307,7 +1313,7 @@ export default function ObsidianSkillCubes({
     if (decor && scratch) {
       if (decor.lastFocusIndex !== focusIndex && focusIndex >= 0) {
         decor.lastFocusIndex = focusIndex;
-        decor.targetColor.set(focusIndex === 3 ? "#FFBE45" : CUBES[focusIndex].accent);
+        decor.targetColor.set(focusIndex === 3 ? "#FFBA38" : CUBES[focusIndex].accent);
         decor.switchPulse = 1;
         decor.wasEmitterSettled = false;
         decor.ignitionPulseActive = false;
@@ -1350,6 +1356,7 @@ export default function ObsidianSkillCubes({
         decor.emitterHalo.material.uniforms.uColor.value.copy(decor.color);
         decor.emitterHalo.material.uniforms.uTime.value = t;
         decor.emitterHalo.material.uniforms.uPulse.value = decor.ignitionPulse;
+        decor.emitterHalo.material.uniforms.uWarmth.value = focusIndex === 3 ? 1 : 0;
         decor.emitterHalo.material.uniforms.uOpacity.value = emitterOpacity;
         decor.emitterHalo.position.set(hero.wrapper.position.x, ringY, hero.wrapper.position.z);
         const haloScale = hero.wrapper.scale.x * 2.5;
@@ -1372,7 +1379,7 @@ export default function ObsidianSkillCubes({
         const bounceLight = stageLights.current[1];
         if (bounceLight) {
           bounceLight.color.copy(decor.color);
-          bounceLight.intensity = emitterActive ? 1.35 * emitterOpacity : 0.12;
+          bounceLight.intensity = emitterActive ? 1.35 * emitterOpacity * (focusIndex === 3 ? 1.2 : 1) : 0.12;
           bounceLight.position.set(
             hero.wrapper.position.x,
             ringY + 0.06,
@@ -1391,9 +1398,8 @@ export default function ObsidianSkillCubes({
         if (bounceLight) bounceLight.intensity = 0.12;
       }
 
-      const bridgeIn = smoothstep(0.62, 0.92, exitT);
-      const bridgeOut = 1 - smoothstep(0.92, 1, exitT);
-      const bridgeOpacity = exitT <= 0.92 ? 0.45 * bridgeIn : 0.45 * bridgeOut;
+      const bridgeIn = smoothstep(0.62, 1.0, exitT);
+      const bridgeOpacity = 0.45 * bridgeIn;
       decor.singularityBridge.visible = bridgeOpacity > 0.001;
       decor.singularityBridge.material.uniforms.uOpacity.value = bridgeOpacity;
       decor.singularityBridge.material.uniforms.uTime.value = t;

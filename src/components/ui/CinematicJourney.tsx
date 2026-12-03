@@ -22,7 +22,7 @@ const ACT_THREE_STATION_START = 0.55;
 const ACT_THREE_STATION_END = 0.76;
 const ACT_THREE_STATION_DEADBAND = 0.008;
 const ACT_THREE_ENTRY_START = 0.548;
-const ACT_THREE_ENTRY_LOCK = 0.615;
+const ACT_THREE_ENTRY_LOCK = 0.575;
 
 function TimeSliceProjectMark({ index }: { index: number }) {
   const common = { fill: "none", stroke: "currentColor", strokeLinecap: "round" as const, strokeLinejoin: "round" as const, strokeWidth: 1.25 };
@@ -298,16 +298,17 @@ type CubeModuleId = "SYSTEMS" | "RUNTIME" | "INTERFACE" | "DATA";
 const CUBE_SKILL_MODULES: readonly {
   id: CubeModuleId;
   number: string;
+  domain: string;
   title: string;
   color: string;
   description: string;
   skills: readonly string[];
-  proof: string;
+  proof: readonly string[];
 }[] = [
-  { id: "SYSTEMS", number: "01", title: "SYSTEMS & AI", color: "#E6192E", description: "Multi-agent AI workflows, diagnostic ML pipelines, and backend intelligence.", skills: ["Python", "Google ADK", "Gemini", "FastMCP", "TensorFlow", "XGBoost", "Scikit-learn"], proof: "PROVEN IN → ZAMINSAATHI · HEALTHGPT" },
-  { id: "RUNTIME", number: "02", title: "BACKEND & APIS", color: "#16C77A", description: "High-throughput REST services, realtime sockets, and clean auth architecture.", skills: ["Flask", "Node.js", "Express", "REST APIs", "Socket.io", "JWT", "SQLAlchemy"], proof: "PROVEN IN → FINDIT · NOTEFLASH · HOSTEL MS" },
-  { id: "INTERFACE", number: "03", title: "FRONTEND & 3D", color: "#19B5FE", description: "Interactive React interfaces, scroll-driven WebGL scenes, and responsive UI.", skills: ["React", "TypeScript", "Next.js", "Three.js", "Framer Motion", "Leaflet", "Tailwind"], proof: "PROVEN IN → FINDIT · 3D PORTFOLIO" },
-  { id: "DATA", number: "04", title: "DATA & INFRA", color: "#F5B027", description: "Relational data modeling, caching layers, cloud storage, and deployment.", skills: ["PostgreSQL", "Supabase", "MySQL", "Redis", "SQLite3", "Docker", "Cloudinary"], proof: "PROVEN IN → FINDIT · ZAMINSAATHI · NOTEFLASH" },
+  { id: "SYSTEMS", number: "01", domain: "CORE DOMAIN", title: "SYSTEMS & AI", color: "#F22B4C", description: "Multi-agent AI workflows, diagnostic ML pipelines, and intelligent automation.", skills: ["Python", "Google ADK", "Gemini", "FastMCP", "TensorFlow", "XGBoost", "Scikit-learn"], proof: ["ZAMINSAATHI", "HEALTHGPT"] },
+  { id: "RUNTIME", number: "02", domain: "SERVICE LAYER", title: "BACKEND & APIS", color: "#16C77A", description: "High-throughput REST services, realtime WebSockets, and clean auth architecture.", skills: ["Flask", "Node.js", "Express", "REST APIs", "Socket.io", "JWT", "SQLAlchemy"], proof: ["FINDIT", "NOTEFLASH", "HOSTEL MS"] },
+  { id: "INTERFACE", number: "03", domain: "VISUAL LAYER", title: "FRONTEND & 3D", color: "#19B5FE", description: "Interactive React interfaces, scroll-driven WebGL scenes, and responsive UI.", skills: ["React", "TypeScript", "Next.js", "Three.js", "Framer Motion", "Leaflet", "Tailwind"], proof: ["FINDIT", "3D PORTFOLIO"] },
+  { id: "DATA", number: "04", domain: "DATA LAYER", title: "DATA & INFRA", color: "#F5A623", description: "Relational data modeling, low-latency caching, cloud storage, and deployment.", skills: ["PostgreSQL", "Supabase", "MySQL", "Redis", "SQLite3", "Docker", "Cloudinary"], proof: ["FINDIT", "ZAMINSAATHI", "NOTEFLASH"] },
 ];
 
 function SkillsChapter({
@@ -347,12 +348,13 @@ function SkillsChapter({
       className="pointer-events-none absolute inset-0 overflow-hidden"
       data-act-three-skills
       aria-hidden={presence <= 0.001}
-      style={{ opacity: presence, transform: `translate3d(0, ${exitProgress * 14}px, 0)`, transition: "opacity 140ms linear, transform 180ms ease-out", pointerEvents: presence > 0.001 && exitProgress < 0.3 ? "auto" : "none" }}
+      style={{ opacity: presence, transform: `translate3d(0, ${exitProgress * 14}px, 0)`, transition: "transform 180ms ease-out", pointerEvents: presence > 0.001 && exitProgress < 0.3 ? "auto" : "none" }}
     >
-      <div className="absolute left-[4vw] top-[6vh] w-[min(28vw,26rem)]">
-        <Kicker act="ACT III" label="Skill Systems" className="mb-2" />
-        <h2 className="max-w-full text-[clamp(2.4rem,3.8vw,4.5rem)] font-black uppercase leading-[0.82] text-white">Skills,<br />in depth.</h2>
-        <p className="mt-3 max-w-xs text-sm leading-6 text-white/62">Scroll to move through the stack, or select a module to inspect it.</p>
+      <div className="act-three-heading" style={{ "--act-three-accent": activeEntry.color } as React.CSSProperties}>
+        <p className="act-three-heading-kicker"><span>ACT III</span><span className="act-three-heading-slashes">{"//"}</span><span className="act-three-heading-label">SKILL SYSTEMS</span></p>
+        <h2 className="act-three-heading-title"><span>SKILLS,</span><span className="act-three-heading-accent">IN DEPTH.</span></h2>
+        <p className="act-three-heading-subtitle">Scroll to inspect the architecture, or select a module.</p>
+        <p className="act-three-heading-status"><span aria-hidden="true" className="act-three-status-light" />MODULE {activeEntry.number} / 04 // SYSTEM LOCKED</p>
       </div>
 
       <aside
@@ -366,12 +368,13 @@ function SkillsChapter({
             className="act-three-editorial-copy"
             style={{ animation: "none", gridArea: "1 / 1", opacity: entry.id === copyState.current.id ? Number(copyState.settled) : Number(!copyState.settled), transform: entry.id === copyState.current.id ? (copyState.settled ? "translateY(0)" : "translateY(5px)") : "translateY(-4px)", transition: "opacity 180ms ease, transform 180ms ease" }}
           >
-            <p className="act-three-editorial-kicker" style={{ color: entry.color }}>{entry.number} {"//"} {entry.title}</p>
+            <p className="act-three-editorial-kicker" style={{ color: entry.color }}>{entry.number} {"//"} {entry.domain}</p>
+            <h3 className="act-three-editorial-title">{entry.title}</h3>
             <p className="act-three-editorial-description">{entry.description}</p>
             <div className="act-three-editorial-skills" aria-label="Technology stack">
               {entry.skills.map((skill) => <span key={skill}>{skill}</span>)}
             </div>
-            <p className="act-three-editorial-proof" style={{ color: entry.color }}>{entry.proof}</p>
+            <p className="act-three-editorial-proof"><span className="act-three-editorial-proof-label">PROVEN IN</span><span className="act-three-editorial-proof-arrow" style={{ color: entry.color }}>→</span>{entry.proof.map((project, index) => <span className="act-three-proof-token" key={project}>{index > 0 && <span className="act-three-proof-separator">·</span>}{project}</span>)}</p>
           </div>
         ))}
       </aside>
