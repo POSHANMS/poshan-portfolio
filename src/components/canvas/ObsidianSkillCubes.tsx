@@ -1398,8 +1398,10 @@ export default function ObsidianSkillCubes({
         if (bounceLight) bounceLight.intensity = 0.12;
       }
 
-      const bridgeIn = smoothstep(0.62, 1.0, exitT);
-      const bridgeOpacity = 0.45 * bridgeIn;
+      const bridgeIn = smoothstep(0.62, 0.76, exitT);
+      const bridgeFade = smoothstep(0.78, 0.98, exitT);
+      const bridgeOpacity = 0.45 * bridgeIn * (1 - bridgeFade);
+      const bridgeTighten = 1 - 0.12 * bridgeFade;
       decor.singularityBridge.visible = bridgeOpacity > 0.001;
       decor.singularityBridge.material.uniforms.uOpacity.value = bridgeOpacity;
       decor.singularityBridge.material.uniforms.uTime.value = t;
@@ -1414,7 +1416,7 @@ export default function ObsidianSkillCubes({
         const orthographicCamera = camera as THREE.OrthographicCamera;
         bridgeHeight = (orthographicCamera.top - orthographicCamera.bottom) / orthographicCamera.zoom;
       }
-      decor.singularityBridge.scale.set(bridgeHeight * 1.4, bridgeHeight * 1.4, 1);
+      decor.singularityBridge.scale.set(bridgeHeight * 1.4 * bridgeTighten, bridgeHeight * 1.4 * bridgeTighten, 1);
     }
   });
 

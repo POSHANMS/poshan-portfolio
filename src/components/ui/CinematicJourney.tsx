@@ -323,25 +323,38 @@ function SkillsChapter({
   onSelectModule: (module: CubeModuleId) => void;
 }) {
   const activeEntry = CUBE_SKILL_MODULES.find((entry) => entry.id === activeModule) ?? CUBE_SKILL_MODULES[0];
-  const [copyState, setCopyState] = useState({ current: activeEntry, outgoing: null as (typeof CUBE_SKILL_MODULES)[number] | null, settled: true });
-  const currentCopyRef = useRef(copyState.current);
+  const [copyState, setCopyState] = useState({
+    entry: activeEntry,
+    next: null as (typeof CUBE_SKILL_MODULES)[number] | null,
+    phase: "steady" as "steady" | "exiting" | "entering",
+  });
 
   useEffect(() => {
-    if (currentCopyRef.current.id === activeEntry.id) return;
-    const previousEntry = currentCopyRef.current;
-    currentCopyRef.current = activeEntry;
-    setCopyState({ current: activeEntry, outgoing: previousEntry, settled: false });
-    const frame = window.requestAnimationFrame(() => {
-      setCopyState((state) => state.current.id === activeEntry.id ? { ...state, settled: true } : state);
+    setCopyState((current) => {
+      if (current.entry.id === activeEntry.id) {
+        return current.phase === "exiting" ? { ...current, next: null, phase: "steady" } : current;
+      }
+      return { entry: current.entry, next: activeEntry, phase: "exiting" };
     });
-    const timeout = window.setTimeout(() => {
-      setCopyState((state) => state.current.id === activeEntry.id ? { ...state, outgoing: null } : state);
-    }, 220);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.clearTimeout(timeout);
-    };
   }, [activeEntry]);
+
+  useEffect(() => {
+    if (copyState.phase !== "exiting") return;
+    const timeout = window.setTimeout(() => {
+      setCopyState((current) => current.phase === "exiting" && current.next
+        ? { entry: current.next, next: null, phase: "entering" }
+        : current);
+    }, 140);
+    return () => window.clearTimeout(timeout);
+  }, [copyState.phase, copyState.next?.id]);
+
+  useEffect(() => {
+    if (copyState.phase !== "entering") return;
+    const timeout = window.setTimeout(() => {
+      setCopyState((current) => current.phase === "entering" ? { ...current, phase: "steady" } : current);
+    }, 220);
+    return () => window.clearTimeout(timeout);
+  }, [copyState.phase, copyState.entry.id]);
 
   return (
     <div
@@ -359,24 +372,21 @@ function SkillsChapter({
 
       <aside
         className="act-three-editorial"
-        style={{ "--act-three-accent": activeEntry.color, pointerEvents: presence > 0.001 && exitProgress < 0.3 ? "auto" : "none", display: "grid" } as React.CSSProperties}
+        style={{ "--act-three-accent": activeEntry.color, pointerEvents: presence > 0.001 && exitProgress < 0.3 ? "auto" : "none" } as React.CSSProperties}
         aria-label={`${activeEntry.number} ${activeEntry.title}`}
       >
-        {[copyState.outgoing, copyState.current].map((entry) => entry && (
-          <div
-            key={entry.id}
-            className="act-three-editorial-copy"
-            style={{ animation: "none", gridArea: "1 / 1", opacity: entry.id === copyState.current.id ? Number(copyState.settled) : Number(!copyState.settled), transform: entry.id === copyState.current.id ? (copyState.settled ? "translateY(0)" : "translateY(5px)") : "translateY(-4px)", transition: "opacity 180ms ease, transform 180ms ease" }}
-          >
-            <p className="act-three-editorial-kicker" style={{ color: entry.color }}>{entry.number} {"//"} {entry.domain}</p>
-            <h3 className="act-three-editorial-title">{entry.title}</h3>
-            <p className="act-three-editorial-description">{entry.description}</p>
+        <div
+          key={copyState.entry.id}
+          className={`act-three-editorial-copy${copyState.phase === "exiting" ? " is-exiting" : copyState.phase === "entering" ? " is-entering" : ""}`}
+        >
+            <p className="act-three-editorial-kicker" style={{ color: copyState.entry.color }}>{copyState.entry.number} {"//"} {copyState.entry.domain}</p>
+            <h3 className="act-three-editorial-title">{copyState.entry.title}</h3>
+            <p className="act-three-editorial-description">{copyState.entry.description}</p>
             <div className="act-three-editorial-skills" aria-label="Technology stack">
-              {entry.skills.map((skill) => <span key={skill}>{skill}</span>)}
+              {copyState.entry.skills.map((skill) => <span key={skill}>{skill}</span>)}
             </div>
-            <p className="act-three-editorial-proof"><span className="act-three-editorial-proof-label">PROVEN IN</span><span className="act-three-editorial-proof-arrow" style={{ color: entry.color }}>→</span>{entry.proof.map((project, index) => <span className="act-three-proof-token" key={project}>{index > 0 && <span className="act-three-proof-separator">·</span>}{project}</span>)}</p>
+            <p className="act-three-editorial-proof"><span className="act-three-editorial-proof-label">PROVEN IN</span><span className="act-three-editorial-proof-arrow" style={{ color: copyState.entry.color }}>→</span>{copyState.entry.proof.map((project, index) => <span className="act-three-proof-token" key={project}>{index > 0 && <span className="act-three-proof-separator">·</span>}{project}</span>)}</p>
           </div>
-        ))}
       </aside>
 
       <nav className="act-three-selector" aria-label="Select skill module" style={{ pointerEvents: presence > 0.001 && exitProgress < 0.001 ? "auto" : "none" }}>
