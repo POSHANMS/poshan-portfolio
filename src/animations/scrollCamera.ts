@@ -90,23 +90,23 @@ function sampleRigNoise(time: number, frequency: number, phase: number) {
 const sceneCoordinates = [
   {
     // Act I — hero establishing shot.
-    camera: new THREE.Vector3(0.15, 0.62, 8.4),
-    lookAt: new THREE.Vector3(0.72, -0.05, -1.18),
+    camera: new THREE.Vector3(0, 2.717304, 7.6),
+    lookAt: new THREE.Vector3(0, 1.483356, -1.18),
     fov: 44,
     progress: 0.0,
   },
   {
-    // Drift left first so the hero has parallax instead of a straight push.
-    camera: new THREE.Vector3(-0.95, 0.72, 7.0),
-    lookAt: new THREE.Vector3(0.95, -0.08, -1.22),
+    // Hold the Act I horizon on its centerline while easing closer to the slab field.
+    camera: new THREE.Vector3(0, 2.67, 7.2),
+    lookAt: new THREE.Vector3(0, 1.43, -1.22),
     fov: 42,
     progress: 0.075,
   },
   {
-    // The laptop starts taking over the frame as the entry probe launches.
-    camera: new THREE.Vector3(0.7, 0.42, 4.85),
-    lookAt: new THREE.Vector3(1.02, 0.04, -1.42),
-    fov: 37,
+    // The centered horizon eases into open space before the profile chapter.
+    camera: new THREE.Vector3(0, 2.52, 6.8),
+    lookAt: new THREE.Vector3(0, 1.43, -1.42),
+    fov: 40,
     progress: 0.155,
   },
   {
