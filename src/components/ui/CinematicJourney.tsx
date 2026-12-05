@@ -316,40 +316,59 @@ const CUBE_SKILL_MODULES: readonly {
 function SkillsChapter({
   presence,
   exitProgress,
+  scrollProgress,
   activeModule,
   onSelectModule,
 }: {
   presence: number;
   exitProgress: number;
+  scrollProgress: number;
   activeModule: CubeModuleId;
   onSelectModule: (module: CubeModuleId) => void;
 }) {
   const activeEntry = CUBE_SKILL_MODULES.find((entry) => entry.id === activeModule) ?? CUBE_SKILL_MODULES[0];
-  const cardSettle = useAnimationControls();
+  const cardChoreography = useAnimationControls();
+  const previousModule = useRef(activeEntry.id);
 
   useEffect(() => {
-    void cardSettle.start({
-      y: [0, -3, 3, 0],
-      transition: { type: "tween", duration: 0.34, ease: [0.22, 1, 0.36, 1] },
+    if (previousModule.current === activeEntry.id) return;
+    previousModule.current = activeEntry.id;
+    void cardChoreography.start({
+      rotateY: [0, -5.5, 1.2, 0],
+      x: [0, 16, -3, 0],
+      scale: [1, 0.982, 1.005, 1],
+      transition: { type: "tween", duration: 0.52, ease: [0.22, 1, 0.36, 1] },
     });
-  }, [activeEntry.id, cardSettle]);
+  }, [activeEntry.id, cardChoreography]);
 
   const updateCardSheen = (event: React.PointerEvent<HTMLElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - bounds.left) / Math.max(bounds.width, 1)) * 100;
-    const y = ((event.clientY - bounds.top) / Math.max(bounds.height, 1)) * 100;
+    const normalizedX = ((event.clientX - bounds.left) / Math.max(bounds.width, 1)) * 2 - 1;
+    const normalizedY = ((event.clientY - bounds.top) / Math.max(bounds.height, 1)) * 2 - 1;
+    const x = (normalizedX + 1) * 50;
+    const y = (normalizedY + 1) * 50;
     event.currentTarget.style.setProperty("--card-mx", `${x}%`);
     event.currentTarget.style.setProperty("--card-my", `${y}%`);
+    event.currentTarget.style.setProperty("--card-rx", `${-normalizedY * 2.2}deg`);
+    event.currentTarget.style.setProperty("--card-ry", `${normalizedX * 2.8}deg`);
+    event.currentTarget.style.setProperty("--card-tilt-transition", "transform 120ms ease-out");
   };
   const resetCardSheen = (event: React.PointerEvent<HTMLElement>) => {
     event.currentTarget.style.setProperty("--card-mx", "50%");
     event.currentTarget.style.setProperty("--card-my", "50%");
+    event.currentTarget.style.setProperty("--card-rx", "0deg");
+    event.currentTarget.style.setProperty("--card-ry", "0deg");
+    event.currentTarget.style.setProperty("--card-tilt-transition", "transform 400ms ease-out");
   };
+  const entryProgress = smoothstep(0.562, 0.592, scrollProgress);
   const cardExitFade = 1 - smoothstep(0, 0.28, exitProgress);
+  const cardOffsetX = 42 * (1 - entryProgress) + Math.min(exitProgress / 0.28, 1) * 24;
+  const cardRotateY = -9 * (1 - entryProgress);
+  const cardScale = 0.95 + entryProgress * 0.05;
 
   return (
     <div
-      className="pointer-events-none absolute inset-0 overflow-hidden"
+      className="pointer-events-none absolute inset-0 overflow-visible"
       data-act-three-skills
       aria-hidden={presence <= 0.001}
       style={{ opacity: presence, transform: `translate3d(0, ${exitProgress * 14}px, 0)`, transition: "transform 180ms ease-out", pointerEvents: presence > 0.001 && exitProgress < 0.3 ? "auto" : "none" }}
@@ -369,55 +388,114 @@ function SkillsChapter({
           "--act-three-accent": activeEntry.color,
           "--card-mx": "50%",
           "--card-my": "50%",
-          opacity: cardExitFade,
+          "--card-rx": "0deg",
+          "--card-ry": "0deg",
+          "--card-tilt-transition": "transform 400ms ease-out",
+          opacity: entryProgress * cardExitFade,
+          transform: `translate3d(${cardOffsetX}px, -50%, 0) perspective(1200px) rotateY(${cardRotateY}deg) scale(${cardScale})`,
           pointerEvents: presence > 0.001 && exitProgress < 0.28 ? "auto" : "none",
         } as React.CSSProperties}
         aria-label={`${activeEntry.number} ${activeEntry.title}`}
       >
-        <motion.div className="act-three-editorial-frame" animate={cardSettle}>
-          <motion.span
-            key={activeEntry.id}
-            aria-hidden="true"
-            className="act-three-editorial-sweep"
-            initial={{ x: "-125%" }}
-            animate={{ x: "135%" }}
-            transition={{ duration: 0.5, ease: "easeOut" }}
-          />
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={activeEntry.id}
-              className="act-three-editorial-copy"
-              initial={{ opacity: 0, y: 12, filter: "blur(3px)" }}
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={{
-                opacity: 0,
-                y: -8,
-                filter: "blur(1px)",
-                transition: { duration: 0.13, ease: "easeIn" },
-              }}
-              transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
-              aria-live="polite"
-            >
-              <p className="act-three-editorial-kicker" style={{ color: activeEntry.color }}>{activeEntry.number} {"//"} {activeEntry.domain}</p>
-              <h3 className="act-three-editorial-title">{activeEntry.title}</h3>
-              <p className="act-three-editorial-description">{activeEntry.description}</p>
-              <div className="act-three-editorial-skills" aria-label="Technology stack">
-                {activeEntry.skills.map((skill, index) => (
-                  <motion.span
-                    key={skill}
-                    initial={{ opacity: 0, y: 6, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    whileHover={{ y: -1 }}
-                    transition={{ duration: 0.18, delay: index * 0.02, ease: "easeOut" }}
+        <motion.div className="act-three-editorial-frame" animate={cardChoreography}>
+          <div className="act-three-editorial-shell" style={{ "--act-three-accent": activeEntry.color } as React.CSSProperties}>
+            <div className="act-three-editorial-sheen-clip" aria-hidden="true">
+              <motion.span
+                key={`sweep-${activeEntry.id}`}
+                className="act-three-editorial-sweep"
+                initial={{ x: "-135%" }}
+                animate={{ x: "145%" }}
+                transition={{ type: "tween", duration: 0.55, ease: "easeOut" }}
+              />
+            </div>
+            <motion.span
+              key={`glow-${activeEntry.id}`}
+              aria-hidden="true"
+              className="act-three-editorial-swap-glow"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: [0, 0.78, 0] }}
+              transition={{ type: "tween", duration: 0.52, ease: "easeOut" }}
+            />
+            <motion.span
+              key={`rail-${activeEntry.id}`}
+              aria-hidden="true"
+              className="act-three-editorial-rail"
+              initial={{ scaleY: 0, opacity: 0.35 }}
+              animate={{ scaleY: [0, 1.04, 1], opacity: [0.35, 1, 0.9] }}
+              transition={{ type: "tween", duration: 0.52, ease: [0.22, 1, 0.36, 1] }}
+            />
+            <span aria-hidden="true" className="act-three-editorial-corner act-three-editorial-corner-top" />
+            <span aria-hidden="true" className="act-three-editorial-corner act-three-editorial-corner-bottom" />
+            <div className="act-three-editorial-tilt">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeEntry.id}
+                  className="act-three-editorial-copy"
+                  aria-live="polite"
+                  exit={{ opacity: 0, y: -10, transition: { type: "tween", duration: 0.12, ease: "easeIn" } }}
+                >
+                  <motion.div
+                    className="act-three-editorial-header"
+                    initial={{ opacity: 0, y: 14, clipPath: "inset(0% 0% 100% 0%)" }}
+                    animate={{ opacity: 1, y: 0, clipPath: "inset(0% 0% 0% 0%)" }}
+                    transition={{ type: "tween", duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
                   >
-                    {skill}
-                  </motion.span>
-                ))}
-              </div>
-              <div className="act-three-editorial-proof-badge">{activeEntry.proofSignal}</div>
-              <p className="act-three-editorial-proof"><span className="act-three-editorial-proof-label">PROVEN IN</span><span className="act-three-editorial-proof-arrow" style={{ color: activeEntry.color }}>→</span>{activeEntry.proof.map((project, index) => <span className="act-three-proof-token" key={project}>{index > 0 && <span className="act-three-proof-separator">·</span>}{project}</span>)}</p>
-            </motion.div>
-          </AnimatePresence>
+                    <p className="act-three-editorial-kicker" style={{ color: activeEntry.color }}>{activeEntry.number} {"//"} {activeEntry.domain}</p>
+                    <span className="act-three-editorial-counter" style={{ color: activeEntry.color, borderColor: `${activeEntry.color}66` }}>{activeEntry.number} / 04</span>
+                  </motion.div>
+                  <motion.h3
+                    className="act-three-editorial-title"
+                    initial={{ opacity: 0, y: 14, clipPath: "inset(0% 0% 100% 0%)" }}
+                    animate={{ opacity: 1, y: 0, clipPath: "inset(0% 0% 0% 0%)" }}
+                    transition={{ type: "tween", duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                    {activeEntry.title}
+                  </motion.h3>
+                  <motion.p
+                    className="act-three-editorial-description"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: "tween", duration: 0.28, delay: 0.045, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                    {activeEntry.description}
+                  </motion.p>
+                  <motion.div
+                    className="act-three-editorial-skills"
+                    aria-label="Technology stack"
+                    initial="hidden"
+                    animate="visible"
+                    variants={{
+                      hidden: {},
+                      visible: { transition: { delayChildren: 0.08, staggerChildren: 0.022 } },
+                    }}
+                  >
+                    {activeEntry.skills.map((skill) => (
+                      <motion.span
+                        key={skill}
+                        variants={{
+                          hidden: { opacity: 0, y: 8, scale: 0.94 },
+                          visible: { opacity: 1, y: 0, scale: 1 },
+                        }}
+                        transition={{ type: "tween", duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                        whileHover={{ y: -1 }}
+                      >
+                        {skill}
+                      </motion.span>
+                    ))}
+                  </motion.div>
+                  <motion.div
+                    className="act-three-editorial-proof-block"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: "tween", duration: 0.24, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                    <div className="act-three-editorial-proof-badge">{activeEntry.proofSignal}</div>
+                    <p className="act-three-editorial-proof"><span className="act-three-editorial-proof-label" style={{ color: activeEntry.color }}>PROVEN IN</span><span className="act-three-editorial-proof-arrow" style={{ color: activeEntry.color }}>→</span>{activeEntry.proof.map((project, index) => <span className="act-three-proof-token" key={project}>{index > 0 && <span className="act-three-proof-separator">·</span>}{project}</span>)}</p>
+                  </motion.div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
         </motion.div>
       </aside>
 
@@ -1037,6 +1115,7 @@ export default function CinematicJourney({
       <SkillsChapter
         presence={skillsPresence}
         exitProgress={actThreeExitProgress}
+        scrollProgress={scrollProgress}
         activeModule={activeSkillModule}
         onSelectModule={(module) => window.dispatchEvent(new CustomEvent("cube-showcase-active", { detail: { role: module } }))}
       />
