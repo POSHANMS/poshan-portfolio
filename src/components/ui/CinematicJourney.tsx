@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import {
   ArrowUpRight,
   Download,
@@ -303,12 +304,13 @@ const CUBE_SKILL_MODULES: readonly {
   color: string;
   description: string;
   skills: readonly string[];
+  proofSignal: string;
   proof: readonly string[];
 }[] = [
-  { id: "SYSTEMS", number: "01", domain: "CORE DOMAIN", title: "SYSTEMS & AI", color: "#F22B4C", description: "Multi-agent AI workflows, diagnostic ML pipelines, and intelligent automation.", skills: ["Python", "Google ADK", "Gemini", "FastMCP", "TensorFlow", "XGBoost", "Scikit-learn"], proof: ["ZAMINSAATHI", "HEALTHGPT"] },
-  { id: "RUNTIME", number: "02", domain: "SERVICE LAYER", title: "BACKEND & APIS", color: "#16C77A", description: "High-throughput REST services, realtime WebSockets, and clean auth architecture.", skills: ["Flask", "Node.js", "Express", "REST APIs", "Socket.io", "JWT", "SQLAlchemy"], proof: ["FINDIT", "NOTEFLASH", "HOSTEL MS"] },
-  { id: "INTERFACE", number: "03", domain: "VISUAL LAYER", title: "FRONTEND & 3D", color: "#19B5FE", description: "Interactive React interfaces, scroll-driven WebGL scenes, and responsive UI.", skills: ["React", "TypeScript", "Next.js", "Three.js", "Framer Motion", "Leaflet", "Tailwind"], proof: ["FINDIT", "3D PORTFOLIO"] },
-  { id: "DATA", number: "04", domain: "DATA LAYER", title: "DATA & INFRA", color: "#F5A623", description: "Relational data modeling, low-latency caching, cloud storage, and deployment.", skills: ["PostgreSQL", "Supabase", "MySQL", "Redis", "SQLite3", "Docker", "Cloudinary"], proof: ["FINDIT", "ZAMINSAATHI", "NOTEFLASH"] },
+  { id: "SYSTEMS", number: "01", domain: "CORE DOMAIN", title: "AI AGENTS & CORE SYSTEMS", color: "#F22B4C", description: "Multi-agent AI workflows, diagnostic ML pipelines, and strong algorithmic foundations.", skills: ["Python", "Google ADK", "Gemini", "Context Engineering", "Prompt Engineering", "Multi-Agent AI", "ML / CNN", "Java", "C / C++", "DSA & OOP"], proofSignal: "KAGGLE × GOOGLE CAPSTONE · 90%+ ML ACCURACY · 110+ DSA", proof: ["ZAMINSAATHI", "HEALTHGPT"] },
+  { id: "RUNTIME", number: "02", domain: "SERVICE LAYER", title: "BACKEND & REALTIME APIS", color: "#16C77A", description: "Production REST services, realtime event sockets, microservices, and secure access control.", skills: ["Node.js", "Express.js", "Flask", "Spring Boot", "REST APIs", "Socket.io", "WebSockets", "JWT & RBAC", "SQLAlchemy"], proofSignal: "15+ REST ENDPOINTS · JPMORGAN SPRING BOOT SIM · REALTIME ALERTS", proof: ["FINDIT", "HOSTEL MS", "HEALTHGPT"] },
+  { id: "INTERFACE", number: "03", domain: "VISUAL LAYER", title: "FRONTEND & 3D INTERFACES", color: "#19B5FE", description: "Interactive React web apps, scroll-choreographed WebGL scenes, and responsive UI systems.", skills: ["React.js", "Next.js", "JavaScript", "TypeScript", "Three.js", "Tailwind CSS", "Framer Motion", "Vite", "Leaflet.js"], proofSignal: "LIVE DEPLOYED APPS · 60 FPS WEBGL · GPS MAP UI", proof: ["FINDIT", "NOTEFLASH", "3D PORTFOLIO"] },
+  { id: "DATA", number: "04", domain: "DATA & INFRA LAYER", title: "DATA, DEVOPS & SECURITY", color: "#F5A623", description: "Normalized relational schemas, Redis caching, containerized deploys, and offensive security basics.", skills: ["PostgreSQL", "MySQL", "MongoDB", "Redis", "SQLite3", "SQL & DBMS", "Docker", "Git & GitHub", "Linux (Ubuntu/Kali)", "Cybersecurity"], proofSignal: "TRYHACKME VOYAGER (35+ ROOMS) · DELOITTE CYBER SIM · DOCKER + VERCEL", proof: ["FINDIT", "HOSTEL MS", "ZAMINSAATHI"] },
 ];
 
 function SkillsChapter({
@@ -323,38 +325,27 @@ function SkillsChapter({
   onSelectModule: (module: CubeModuleId) => void;
 }) {
   const activeEntry = CUBE_SKILL_MODULES.find((entry) => entry.id === activeModule) ?? CUBE_SKILL_MODULES[0];
-  const [copyState, setCopyState] = useState({
-    entry: activeEntry,
-    next: null as (typeof CUBE_SKILL_MODULES)[number] | null,
-    phase: "steady" as "steady" | "exiting" | "entering",
-  });
+  const cardSettle = useAnimationControls();
 
   useEffect(() => {
-    setCopyState((current) => {
-      if (current.entry.id === activeEntry.id) {
-        return current.phase === "exiting" ? { ...current, next: null, phase: "steady" } : current;
-      }
-      return { entry: current.entry, next: activeEntry, phase: "exiting" };
+    void cardSettle.start({
+      y: [0, -3, 3, 0],
+      transition: { type: "tween", duration: 0.34, ease: [0.22, 1, 0.36, 1] },
     });
-  }, [activeEntry]);
+  }, [activeEntry.id, cardSettle]);
 
-  useEffect(() => {
-    if (copyState.phase !== "exiting") return;
-    const timeout = window.setTimeout(() => {
-      setCopyState((current) => current.phase === "exiting" && current.next
-        ? { entry: current.next, next: null, phase: "entering" }
-        : current);
-    }, 140);
-    return () => window.clearTimeout(timeout);
-  }, [copyState.phase, copyState.next?.id]);
-
-  useEffect(() => {
-    if (copyState.phase !== "entering") return;
-    const timeout = window.setTimeout(() => {
-      setCopyState((current) => current.phase === "entering" ? { ...current, phase: "steady" } : current);
-    }, 220);
-    return () => window.clearTimeout(timeout);
-  }, [copyState.phase, copyState.entry.id]);
+  const updateCardSheen = (event: React.PointerEvent<HTMLElement>) => {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - bounds.left) / Math.max(bounds.width, 1)) * 100;
+    const y = ((event.clientY - bounds.top) / Math.max(bounds.height, 1)) * 100;
+    event.currentTarget.style.setProperty("--card-mx", `${x}%`);
+    event.currentTarget.style.setProperty("--card-my", `${y}%`);
+  };
+  const resetCardSheen = (event: React.PointerEvent<HTMLElement>) => {
+    event.currentTarget.style.setProperty("--card-mx", "50%");
+    event.currentTarget.style.setProperty("--card-my", "50%");
+  };
+  const cardExitFade = 1 - smoothstep(0, 0.28, exitProgress);
 
   return (
     <div
@@ -372,24 +363,65 @@ function SkillsChapter({
 
       <aside
         className="act-three-editorial"
-        style={{ "--act-three-accent": activeEntry.color, pointerEvents: presence > 0.001 && exitProgress < 0.3 ? "auto" : "none" } as React.CSSProperties}
+        onPointerMove={updateCardSheen}
+        onPointerLeave={resetCardSheen}
+        style={{
+          "--act-three-accent": activeEntry.color,
+          "--card-mx": "50%",
+          "--card-my": "50%",
+          opacity: cardExitFade,
+          pointerEvents: presence > 0.001 && exitProgress < 0.28 ? "auto" : "none",
+        } as React.CSSProperties}
         aria-label={`${activeEntry.number} ${activeEntry.title}`}
       >
-        <div
-          key={copyState.entry.id}
-          className={`act-three-editorial-copy${copyState.phase === "exiting" ? " is-exiting" : copyState.phase === "entering" ? " is-entering" : ""}`}
-        >
-            <p className="act-three-editorial-kicker" style={{ color: copyState.entry.color }}>{copyState.entry.number} {"//"} {copyState.entry.domain}</p>
-            <h3 className="act-three-editorial-title">{copyState.entry.title}</h3>
-            <p className="act-three-editorial-description">{copyState.entry.description}</p>
-            <div className="act-three-editorial-skills" aria-label="Technology stack">
-              {copyState.entry.skills.map((skill) => <span key={skill}>{skill}</span>)}
-            </div>
-            <p className="act-three-editorial-proof"><span className="act-three-editorial-proof-label">PROVEN IN</span><span className="act-three-editorial-proof-arrow" style={{ color: copyState.entry.color }}>→</span>{copyState.entry.proof.map((project, index) => <span className="act-three-proof-token" key={project}>{index > 0 && <span className="act-three-proof-separator">·</span>}{project}</span>)}</p>
-          </div>
+        <motion.div className="act-three-editorial-frame" animate={cardSettle}>
+          <motion.span
+            key={activeEntry.id}
+            aria-hidden="true"
+            className="act-three-editorial-sweep"
+            initial={{ x: "-125%" }}
+            animate={{ x: "135%" }}
+            transition={{ duration: 0.5, ease: "easeOut" }}
+          />
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeEntry.id}
+              className="act-three-editorial-copy"
+              initial={{ opacity: 0, y: 12, filter: "blur(3px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{
+                opacity: 0,
+                y: -8,
+                filter: "blur(1px)",
+                transition: { duration: 0.13, ease: "easeIn" },
+              }}
+              transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+              aria-live="polite"
+            >
+              <p className="act-three-editorial-kicker" style={{ color: activeEntry.color }}>{activeEntry.number} {"//"} {activeEntry.domain}</p>
+              <h3 className="act-three-editorial-title">{activeEntry.title}</h3>
+              <p className="act-three-editorial-description">{activeEntry.description}</p>
+              <div className="act-three-editorial-skills" aria-label="Technology stack">
+                {activeEntry.skills.map((skill, index) => (
+                  <motion.span
+                    key={skill}
+                    initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    whileHover={{ y: -1 }}
+                    transition={{ duration: 0.18, delay: index * 0.02, ease: "easeOut" }}
+                  >
+                    {skill}
+                  </motion.span>
+                ))}
+              </div>
+              <div className="act-three-editorial-proof-badge">{activeEntry.proofSignal}</div>
+              <p className="act-three-editorial-proof"><span className="act-three-editorial-proof-label">PROVEN IN</span><span className="act-three-editorial-proof-arrow" style={{ color: activeEntry.color }}>→</span>{activeEntry.proof.map((project, index) => <span className="act-three-proof-token" key={project}>{index > 0 && <span className="act-three-proof-separator">·</span>}{project}</span>)}</p>
+            </motion.div>
+          </AnimatePresence>
+        </motion.div>
       </aside>
 
-      <nav className="act-three-selector" aria-label="Select skill module" style={{ pointerEvents: presence > 0.001 && exitProgress < 0.001 ? "auto" : "none" }}>
+      <nav className="act-three-selector" aria-label="Select skill module" style={{ opacity: cardExitFade, pointerEvents: presence > 0.001 && exitProgress < 0.28 ? "auto" : "none" }}>
         {CUBE_SKILL_MODULES.map((entry) => (
           <button
             key={entry.id}

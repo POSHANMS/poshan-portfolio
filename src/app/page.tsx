@@ -109,7 +109,7 @@ export default function Home() {
       touchMultiplier: 1.08,
       virtualScroll: (data) => {
         const progress = scrollProgressRef.current;
-        if (data.event.type === "wheel" && progress > 0.55 && progress < 0.77) {
+        if (data.event.type === "wheel" && progress > 0.55 && progress < 0.83) {
           data.deltaY = Math.max(-80, Math.min(80, data.deltaY));
         }
         return true;
@@ -120,14 +120,16 @@ export default function Home() {
     const updateActThreeWheelWeight = () => {
       const progress = scrollProgressRef.current;
       const ramp = (value: number) => value * value * (3 - 2 * value);
-      if (progress <= 0.54 || progress >= 0.82) {
+      if (progress <= 0.54 || progress >= 0.83) {
         wheelOptions.wheelMultiplier = 1;
       } else if (progress < 0.55) {
         wheelOptions.wheelMultiplier = 1 - 0.75 * ramp((progress - 0.54) / 0.01);
-      } else if (progress <= 0.77) {
+      } else if (progress <= 0.76) {
         wheelOptions.wheelMultiplier = 0.25;
+      } else if (progress < 0.825) {
+        wheelOptions.wheelMultiplier = 0.25 + 0.17 * ramp((progress - 0.76) / 0.065);
       } else {
-        wheelOptions.wheelMultiplier = 0.25 + 0.75 * ramp((progress - 0.77) / 0.05);
+        wheelOptions.wheelMultiplier = 0.42 + 0.58 * ramp((progress - 0.825) / 0.005);
       }
     };
     updateActThreeWheelWeight();

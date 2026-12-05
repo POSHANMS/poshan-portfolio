@@ -998,8 +998,8 @@ export default function ObsidianSkillCubes({
     const entryRaw = clamp01((scrollProgress - ACT_THREE_ENTRY_START) / (ACT_THREE_ENTRY_END - ACT_THREE_ENTRY_START));
     const stageBlend = quinticEaseOut(entryRaw);
     const exitT = clamp01((scrollProgress - ACT_THREE_STEP_END) / (ACT_THREE_EXIT_END - ACT_THREE_STEP_END));
-    const collapse = smoothstep(0.55, 1, exitT);
-    const exitFade = 1 - smoothstep(0.72, 1, exitT);
+    const collapse = smoothstep(0.18, 0.92, exitT);
+    const exitFade = 1 - smoothstep(0.92, 1, exitT);
     const visibleOpacity = stageOpacity(scrollProgress) * clamp01(cubesOpacity) * exitFade;
     const activePhase = mode === "showcase" && actFourPhase === "act3";
     const focusRole = activePhase
@@ -1195,16 +1195,14 @@ export default function ObsidianSkillCubes({
       if (exitT > 0 && scratch) {
         const bridgeDepth = 8.0;
         scratch.exitCenter.copy(scratch.cameraPosition).addScaledVector(scratch.cameraForward, bridgeDepth);
-        const orbitProgress = Math.min(1, exitT / 0.55);
-        const spiralProgress = clamp01((exitT - 0.55) / 0.45);
-        const spiralEase = spiralProgress * spiralProgress;
+        const orbitProgress = Math.min(1, exitT / 0.18);
+        const spiralProgress = clamp01((exitT - 0.18) / 0.74);
+        const spiralEase = smoothstep(0, 1, spiralProgress);
         const orbitAngle = Math.PI * 2 * 0.62 * orbitProgress * orbitProgress;
         const spiralAngle = Math.PI * 2 * 1.75 * spiralEase;
         const angle = index * Math.PI * 0.5 + orbitAngle + spiralAngle;
         const wideRadius = Math.min(viewWidth, viewHeight) * 0.31 * (bridgeDepth / cameraDistance);
-        const radius = exitT <= 0.55
-          ? wideRadius
-          : wideRadius * Math.exp(Math.log(0.025) * spiralEase);
+        const radius = wideRadius * Math.exp(Math.log(0.025) * spiralEase);
         visual.arcDepth.copy(scratch.exitCenter)
           .addScaledVector(scratch.cameraRight, Math.cos(angle) * radius)
           .addScaledVector(scratch.cameraUp, Math.sin(angle) * radius);
@@ -1221,7 +1219,7 @@ export default function ObsidianSkillCubes({
       const entryScale = mode === "showcase" && entryRaw < 1
         ? THREE.MathUtils.lerp(0.22, scaleBlend, visual.entryProgress)
         : scaleBlend;
-      visual.wrapper.scale.setScalar(entryScale * THREE.MathUtils.lerp(1, 0.025, collapse) * visibleOpacity);
+      visual.wrapper.scale.setScalar(entryScale * THREE.MathUtils.lerp(1, 0.16, collapse) * visibleOpacity);
 
       const spring = active ? 13 : 2.2;
       const pointerX = activePhase && scratch ? scratch.pointerX : 0;
@@ -1266,10 +1264,10 @@ export default function ObsidianSkillCubes({
         cameraFacingYaw = Math.atan2(scratch.facingDirection.x, scratch.facingDirection.z);
       }
       const heroYaw = THREE.MathUtils.clamp(pointerX * 0.14, -0.14, 0.14);
-      const exitOrbitProgress = Math.min(1, exitT / 0.55);
+      const exitOrbitProgress = Math.min(1, exitT / 0.18);
       const exitOrbitSpin = Math.PI * 2 * 0.62 * exitOrbitProgress * exitOrbitProgress;
-      const exitSpiralProgress = clamp01((exitT - 0.55) / 0.45);
-      const exitSpin = Math.PI * 3.5 * exitSpiralProgress * exitSpiralProgress;
+      const exitSpiralProgress = clamp01((exitT - 0.18) / 0.74);
+      const exitSpin = Math.PI * 2 * 1.75 * smoothstep(0, 1, exitSpiralProgress);
       const idleYaw = config.selfRot[1] + backgroundCounterTilt;
       const heroYawTarget = cameraFacingYaw + 0.38 + heroYaw + Math.sin(t * 0.52) * 0.018;
       visual.turntable.rotation.y = normalizeAngle(visual.spinAngle + (active ? heroYawTarget : idleYaw) + exitOrbitSpin + exitSpin);
@@ -1306,7 +1304,7 @@ export default function ObsidianSkillCubes({
       visual.clampMaterial.depthWrite = visibleOpacity * dimFactor >= 0.995;
       visual.glassMaterial.opacity = 0.16 * visibleOpacity * dimFactor;
       const accent = visual.cavityMaterial.uniforms.uAccent.value as THREE.Color;
-      accent.copy(visual.baseAccent).lerp(visual.goldColor, collapse * 0.72);
+      accent.copy(visual.baseAccent).lerp(visual.goldColor, collapse);
       visual.iconMaterial.opacity = visual.iconReady ? visibleOpacity * dimFactor : 0;
     }
 
