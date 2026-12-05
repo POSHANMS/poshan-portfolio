@@ -20,6 +20,110 @@ interface PlateSpec {
   layer: PlateLayer;
 }
 
+// Vertex math: worldPosition = modelMatrix * localPosition; worldNormal = normalize(M^-T * localNormal).
+const plateVertexShader = `
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  void main() {
+    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPosition.xyz;
+    vWorldNormal = normalize(mat3(transpose(inverse(modelMatrix))) * normal);
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }
+`;
+
+// Fragment math: grain combines sin(x*1.4 + sin(z*95)*0.22) with sin(z*95/240);
+// the two studio lobes use H=normalize(L+V), while the edge Fresnel is (1-dot(N,V))^4.
+const plateFragmentShader = `
+  uniform vec3 uTint;
+  uniform vec3 uCameraPosition;
+  uniform float uTier;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(uCameraPosition - vWorldPos);
+    float grain = sin(vWorldPos.x * 1.4 + sin(vWorldPos.z * 95.0) * 0.22);
+    float fineGrain = sin(vWorldPos.z * 95.0) * 0.72 + sin(vWorldPos.z * 240.0) * 0.28;
+    vec3 base = uTint * (1.0 + grain * 0.025 + fineGrain * 0.025);
+    vec3 lightA = normalize(vec3(-1.35 - vWorldPos.x * 0.04, 2.6, -0.45 - vWorldPos.z * 0.03));
+    vec3 lightB = normalize(vec3(1.35 - vWorldPos.x * 0.04, 2.6, -0.45 - vWorldPos.z * 0.03));
+    vec3 H1 = normalize(lightA + V);
+    vec3 H2 = normalize(lightB + V);
+    float ndl1 = max(dot(N, lightA), 0.0);
+    float ndl2 = max(dot(N, lightB), 0.0);
+    float along = pow(max(0.0, 1.0 - abs(dot(N, H1))), 5.0);
+    float along2 = pow(max(0.0, 1.0 - abs(dot(N, H2))), 5.0);
+    float crossGrain = pow(max(0.0, 1.0 - abs(dot(N, V))), 42.0);
+    float sweep = exp(-pow((abs(vWorldPos.x) - 1.42) / 2.25, 2.0));
+    float flatFace = smoothstep(0.15, 0.55, N.y) * smoothstep(0.62, 0.96, N.y);
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    float vertical = 1.0 - smoothstep(0.18, 0.38, abs(N.y));
+    float rearOcclusion = smoothstep(-2.35, -1.45, vWorldPos.z);
+    float undercut = smoothstep(-0.08, 0.28, vWorldPos.y);
+    float contact = mix(0.22, 1.0, smoothstep(0.0, 0.22, vWorldPos.z + 1.95));
+    float illumination = 0.16 + sweep * 0.30 + ndl1 * 0.22 + ndl2 * 0.22;
+    illumination += (along + along2) * (0.16 + flatFace * 0.10) + crossGrain * 0.14;
+    illumination += fresnel * 0.08 + vertical * (0.05 + undercut * 0.09);
+    illumination *= mix(1.0, contact * mix(0.62, 1.0, rearOcclusion), step(0.5, uTier));
+    vec3 color = base * illumination;
+    float edgeGleam = exp(-pow((abs(vWorldPos.x) - 1.58) / 0.16, 2.0))
+                    * exp(-pow((vWorldPos.z + 1.65) / 0.5, 2.0));
+    color += vec3(0.85, 0.79, 0.69) * edgeGleam * 0.20;
+    gl_FragColor = vec4(color, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+// Glass math: orient top/side shading with smoothstep(N.y), then blend a diagonal reflection
+// gradient and a fifth-power Fresnel rim; the rear-edge occlusion is a smooth world-Z falloff.
+const glassFragmentShader = `
+  uniform vec3 uCameraPosition;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(uCameraPosition - vWorldPos);
+    float topFace = smoothstep(0.52, 0.82, N.y);
+    float sideFace = 1.0 - topFace;
+    float diagonal = smoothstep(0.08, 0.94, vWorldPos.x * 0.19 - vWorldPos.z * 0.13 + 0.52);
+    float fresnel = pow(1.0 - max(dot(N, V), 0.0), 5.0);
+    float backCrease = 1.0 - smoothstep(-1.0, -0.45, vWorldPos.z);
+    vec3 topColor = mix(vec3(0.012, 0.018, 0.030), vec3(0.11, 0.14, 0.19), diagonal * 0.34);
+    vec3 sideColor = vec3(0.006, 0.009, 0.016) + vec3(0.012, 0.018, 0.027) * fresnel;
+    vec3 color = mix(sideColor, topColor, topFace);
+    color *= mix(1.0, 0.48, backCrease * topFace);
+    float bevel = (1.0 - smoothstep(0.72, 0.94, abs(N.y))) * 0.32;
+    color += vec3(0.34, 0.39, 0.48) * bevel * (0.45 + fresnel);
+    gl_FragColor = vec4(color, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+function createPlateMaterial(tint: string, tier: number) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTint: { value: new THREE.Color(tint) },
+      uCameraPosition: { value: new THREE.Vector3() },
+      uTier: { value: tier },
+    },
+    vertexShader: plateVertexShader,
+    fragmentShader: plateFragmentShader,
+    toneMapped: true,
+  });
+}
+
+function createGlassMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uCameraPosition: { value: new THREE.Vector3() } },
+    vertexShader: plateVertexShader,
+    fragmentShader: glassFragmentShader,
+    toneMapped: true,
+  });
+}
+
 function plateGeometry(width: number, depth: number, thickness: number, maxBevel = 0.014) {
   const shape = new THREE.Shape();
   shape.moveTo(-width / 2, -depth / 2);
@@ -329,14 +433,14 @@ function addWing(
   group: THREE.Group,
   side: -1 | 1,
   materials: {
-    titanium: THREE.MeshPhysicalMaterial;
-    outerTitanium: THREE.MeshPhysicalMaterial;
-    smoked: THREE.MeshPhysicalMaterial;
-    foundation: THREE.MeshPhysicalMaterial;
-    glass: THREE.MeshPhysicalMaterial;
+    titanium: THREE.ShaderMaterial;
+    outerTitanium: THREE.ShaderMaterial;
+    smoked: THREE.ShaderMaterial;
+    foundation: THREE.ShaderMaterial;
+    glass: THREE.ShaderMaterial;
     micro: THREE.MeshStandardMaterial;
-    bezel: THREE.MeshPhysicalMaterial;
-    pier: THREE.MeshPhysicalMaterial;
+    bezel: THREE.ShaderMaterial;
+    pier: THREE.ShaderMaterial;
     pinRing: THREE.MeshPhysicalMaterial;
     contactShadow: THREE.MeshBasicMaterial;
     glassSheen: THREE.MeshBasicMaterial;
@@ -351,8 +455,15 @@ function addWing(
   // a recessed glass inlay, underplate, rear support, three descending ledges, and one pier.
   add(2.835, 0.36, -1.65, 2.64, 2.6, 0.10, "titanium", materials.titanium);
   add(5.935, 0.36, -1.65, 3.46, 2.6, 0.10, "titanium", materials.titanium);
+  // Recessed mounting track meets the upper plate underside and the glass slab top,
+  // closing the otherwise visible clearance beneath the top-rear overhang.
+  add(3.425, 0.265, -0.43, 2.35, 0.16, 0.09, "smoked", materials.smoked);
   add(5.75, 0.16, 0.72, 2.5, 1.8, 0.09, "titanium", materials.outerTitanium);
-  add(1.305, 0.17, -0.62, 1.45, 2.6, 0.09, "titanium", materials.titanium);
+  // The cantilever is three flush pieces: outer body and inner rail share the same top face;
+  // a narrow channel floor is lowered by 0.026 world units between them.
+  add(1.525, 0.17, -0.62, 1.01, 2.6, 0.09, "titanium", materials.titanium);
+  add(0.69, 0.17, -0.62, 0.22, 2.6, 0.09, "titanium", materials.titanium);
+  add(0.91, 0.144, -0.62, 0.22, 2.6, 0.038, "smoked", materials.smoked);
   add(2.466, -0.14, 1.0, 3.63, 1.6, 0.10, "foundation", materials.foundation);
   add(6.231, -0.14, 1.0, 3.8, 1.6, 0.10, "foundation", materials.foundation);
 
@@ -401,9 +512,8 @@ function addWing(
   addContactShadow(6.231, -0.073, 0.22, 3.55, 0.12, "outer-step-seam-contact-shadow");
   // Thin inset smoked-titanium backing trim under the bright floating shelf.
   add(4.42, -0.255, 0.63, 3.58, 1.30, 0.055, "smoked", materials.smoked);
-  add(0.88, 0.20, -1.48, 0.40, 2.35, 0.09, "titanium", materials.titanium);
-  add(0.78, 0.08, -0.30, 0.34, 2.35, 0.08, "smoked", materials.smoked);
-  add(0.68, -0.04, 0.82, 0.24, 2.05, 0.08, "smoked", materials.smoked);
+  // Thin recessed trough lip replaces the old chunky inserts at the lower chasm edge.
+  add(0.60, -0.205, 0.82, 0.045, 1.72, 0.018, "smoked", materials.smoked);
 
   const pier = new THREE.Mesh(wallGeometry(0.57, 2.9, 1.8), materials.pier);
   pier.position.set(side * 0.865, -1.77, 0.2);
@@ -422,16 +532,7 @@ function addWing(
   }
 
   // Recessed channels and restrained countersunk fasteners articulate the large hero plates.
-  const channel = new THREE.Mesh(plateGeometry(0.032, 2.30, 0.012), materials.micro);
-  // Top face is y=0.229; this trench's top is y=0.204, exactly 0.025 below the plate.
-  channel.position.set(side * 0.92, 0.1956, -0.62);
-  group.add(channel);
-  geometries.add(channel.geometry);
-  const innerCatchlight = new THREE.Mesh(plateGeometry(0.035, 2.24, 0.012), materials.titanium);
-  innerCatchlight.position.set(side * 1.575, 0.417, -1.65);
-  innerCatchlight.userData.detail = "inner-bevel-specular-catchlight";
-  group.add(innerCatchlight);
-  geometries.add(innerCatchlight.geometry);
+  // Channel now comes from the recessed floor above, rather than a proud surface strip.
   const frontCatchlight = new THREE.Mesh(plateGeometry(2.52, 0.035, 0.012), materials.titanium);
   frontCatchlight.position.set(side * 2.85, 0.417, -0.47);
   frontCatchlight.userData.detail = "front-bevel-specular-catchlight";
@@ -473,6 +574,7 @@ export default function KineticStackHorizon() {
   const leftWingRef = useRef<THREE.Group>(null);
   const rightWingRef = useRef<THREE.Group>(null);
   const simTimeRef = useRef(0);
+  const shaderMaterialsRef = useRef<THREE.ShaderMaterial[]>([]);
 
   useEffect(() => {
     const left = leftWingRef.current;
@@ -487,47 +589,19 @@ export default function KineticStackHorizon() {
     const grain = brushedMaps(anisotropy);
     const shadowTexture = contactShadowTexture();
     const glassSheenMap = glassSheenTexture();
-    const titanium = new THREE.MeshPhysicalMaterial({
-      color: "#BEB4A6", map: grain.color, metalness: 0.86, roughness: 0.32,
-      roughnessMap: grain.roughness, bumpMap: grain.bump, bumpScale: 0.022,
-      clearcoat: 0.08, clearcoatRoughness: 0.24, toneMapped: true,
-      envMap: studio.target.texture, envMapIntensity: 1.15,
-    });
+    const titanium = createPlateMaterial("#C9BDAE", 0.0);
     const materials = {
       titanium,
-      outerTitanium: new THREE.MeshPhysicalMaterial({
-        color: "#918A80", map: grain.color, metalness: 0.86, roughness: 0.36,
-        roughnessMap: grain.roughness, bumpMap: grain.bump, bumpScale: 0.022,
-        clearcoat: 0.06, clearcoatRoughness: 0.26, toneMapped: true,
-        envMap: studio.target.texture, envMapIntensity: 1.0,
-      }),
-      smoked: new THREE.MeshPhysicalMaterial({
-        color: "#2E3138", metalness: 0.80, roughness: 0.42,
-        roughnessMap: grain.roughness, bumpMap: grain.bump, bumpScale: 0.016,
-        clearcoat: 0, envMap: studio.target.texture, envMapIntensity: 0.65,
-      }),
-      foundation: new THREE.MeshPhysicalMaterial({
-        color: "#ACA396", map: grain.color, metalness: 0.84, roughness: 0.34,
-        roughnessMap: grain.roughness, bumpMap: grain.bump, bumpScale: 0.020,
-        clearcoat: 0.06, clearcoatRoughness: 0.25, toneMapped: true,
-        envMap: studio.target.texture, envMapIntensity: 1.05,
-      }),
-      glass: new THREE.MeshPhysicalMaterial({
-        color: "#04060A", metalness: 0.05, roughness: 0.08, clearcoat: 0.28,
-        clearcoatRoughness: 0.14, reflectivity: 0.35, envMap: studio.target.texture, envMapIntensity: 0.38,
-      }),
+      outerTitanium: createPlateMaterial("#8D857B", 0.0),
+      smoked: createPlateMaterial("#34343A", 1.0),
+      foundation: createPlateMaterial("#B7AA98", 1.0),
+      glass: createGlassMaterial(),
       micro: new THREE.MeshStandardMaterial({
         color: "#1A1E26", metalness: 0.80, roughness: 0.42,
         envMap: studio.target.texture, envMapIntensity: 0.65,
       }),
-      bezel: new THREE.MeshPhysicalMaterial({
-        color: "#3A404D", metalness: 0.55, roughness: 0.22,
-        clearcoat: 0, envMap: studio.target.texture, envMapIntensity: 0.38,
-      }),
-      pier: new THREE.MeshPhysicalMaterial({
-        color: "#1A1E26", metalness: 0.80, roughness: 0.42,
-        envMap: studio.target.texture, envMapIntensity: 0.65,
-      }),
+      bezel: createPlateMaterial("#778090", 0.0),
+      pier: createPlateMaterial("#34343A", 1.0),
       pinRing: new THREE.MeshPhysicalMaterial({
         color: "#6A645D", metalness: 0.80, roughness: 0.42,
         envMap: studio.target.texture, envMapIntensity: 0.65,
@@ -543,6 +617,9 @@ export default function KineticStackHorizon() {
         side: THREE.DoubleSide, toneMapped: true,
       }),
     };
+    shaderMaterialsRef.current = Object.values(materials).filter(
+      (material): material is THREE.ShaderMaterial => material instanceof THREE.ShaderMaterial,
+    );
     const geometries = new Set<THREE.BufferGeometry>();
     addWing(left, -1, materials, geometries);
     addWing(right, 1, materials, geometries);
@@ -582,6 +659,7 @@ export default function KineticStackHorizon() {
       bridge.remove(lintel);
       left.clear();
       right.clear();
+      shaderMaterialsRef.current = [];
       geometries.forEach((geometry) => geometry.dispose());
       new Set(Object.values(materials)).forEach((material) => material.dispose());
       grain.color.dispose();
@@ -598,8 +676,13 @@ export default function KineticStackHorizon() {
     };
   }, [gl]);
 
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     simTimeRef.current += Math.min(Math.max(delta, 0), 0.033);
+    for (let index = 0; index < shaderMaterialsRef.current.length; index += 1) {
+      const material = shaderMaterialsRef.current[index];
+      const cameraUniform = material.uniforms.uCameraPosition;
+      if (cameraUniform) cameraUniform.value.copy(camera.position);
+    }
     if (rootRef.current) rootRef.current.position.y = HORIZON_ELEVATION + Math.sin(simTimeRef.current * IDLE_FREQUENCY) * IDLE_AMPLITUDE;
   });
 
