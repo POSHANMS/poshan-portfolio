@@ -991,6 +991,11 @@ body {
   color: rgba(255, 255, 255, 0.34);
 }
 
+.act-three-editorial-skills .act-three-editorial-separator {
+  margin: 0 0.42rem;
+  color: rgba(255, 255, 255, 0.54);
+}
+
 .act-three-editorial-proof-signal {
   margin: 0;
   color: #d0d9e8;
