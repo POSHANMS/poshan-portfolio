@@ -4,11 +4,11 @@ import { useEffect, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
-const PLANET_CENTER = new THREE.Vector3(-4.15, 0.16, -1.25);
+const PLANET_CENTER = new THREE.Vector3(-5.8, 1.45, -1.25);
 const PLANET_RADIUS = 5.05;
 const RING_INNER_RADIUS = 5.08;
 const RING_OUTER_RADIUS = 12.4;
-const SUN_DIRECTION = new THREE.Vector3(0.66, 0.48, 0.58).normalize();
+const SUN_DIRECTION = new THREE.Vector3(0.78, 0.48, 0.4).normalize();
 
 // Vertex math: transform the sphere position and its normal into world space; the planet mesh uses translation only.
 const PLANET_VERTEX_SHADER = /* glsl */ `
@@ -23,8 +23,9 @@ const PLANET_VERTEX_SHADER = /* glsl */ `
   }
 `;
 
-// Fragment math: a fifth-power Fresnel isolates the silhouette, gated by the sun-facing normal for a narrow upper-right limb.
+// Fragment math: an eighth-power Fresnel keeps the body black and confines warm light to the upper-right sunlit limb.
 const PLANET_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uOpacity;
   uniform vec3 uSunDir;
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
@@ -33,21 +34,20 @@ const PLANET_FRAGMENT_SHADER = /* glsl */ `
     vec3 normal = normalize(vWorldNormal);
     vec3 viewDir = normalize(cameraPosition - vWorldPosition);
     float sunFacing = dot(normal, normalize(uSunDir));
-    float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 5.0);
-    float sunGate = smoothstep(-0.08, 0.58, sunFacing);
-    float limb = fresnel * sunGate;
-    float champagne = smoothstep(0.02, 0.56, sunFacing);
-    vec3 warmLimb = mix(vec3(0.29, 0.035, 0.026), vec3(0.72, 0.48, 0.27), champagne);
-    vec3 body = vec3(0.0018, 0.0020, 0.0040);
-    vec3 color = body + warmLimb * limb * 0.76;
-    color = min(color, vec3(0.78));
-    gl_FragColor = vec4(color, 1.0);
+    float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 8.0);
+    float sunGate = smoothstep(0.52, 0.88, sunFacing);
+    float upperRightGate = smoothstep(-0.08, 0.5, normal.y) * smoothstep(-0.12, 0.42, normal.x);
+    float limb = fresnel * sunGate * upperRightGate;
+    vec3 body = vec3(0.004, 0.004, 0.006);
+    vec3 warmLimb = mix(vec3(0.52, 0.25, 0.14), vec3(0.74, 0.63, 0.46), smoothstep(0.55, 0.92, sunFacing));
+    vec3 color = min(body + warmLimb * limb, vec3(0.78));
+    gl_FragColor = vec4(color, uOpacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
 `;
 
-// Fragment math: normalized ring radius selects the three dust bands; a forward ray/sphere test computes the directional eclipse shadow.
+// Fragment math: radial band/noise functions create anti-aliased dust lanes; an analytic forward ray/sphere test casts the eclipse.
 const RING_VERTEX_SHADER = /* glsl */ `
   varying vec2 vRingPosition;
   varying vec3 vWorldPosition;
@@ -62,6 +62,7 @@ const RING_VERTEX_SHADER = /* glsl */ `
 
 const RING_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
+  uniform float uOpacity;
   uniform float uInnerRadius;
   uniform float uOuterRadius;
   uniform float uPlanetRadius;
@@ -70,10 +71,18 @@ const RING_FRAGMENT_SHADER = /* glsl */ `
   varying vec2 vRingPosition;
   varying vec3 vWorldPosition;
 
-  float hash21(vec2 point) {
-    point = fract(point * vec2(123.34, 456.21));
-    point += dot(point, point + 45.32);
-    return fract(point.x * point.y);
+  float hash11(float value) {
+    value = fract(value * 0.1031);
+    value *= value + 33.33;
+    value *= value + value;
+    return fract(value);
+  }
+
+  float valueNoise1D(float value) {
+    float cell = floor(value);
+    float fraction = fract(value);
+    float blend = fraction * fraction * (3.0 - 2.0 * fraction);
+    return mix(hash11(cell), hash11(cell + 1.0), blend);
   }
 
   void main() {
@@ -81,42 +90,51 @@ const RING_FRAGMENT_SHADER = /* glsl */ `
     float radial = clamp((radius - uInnerRadius) / (uOuterRadius - uInnerRadius), 0.0, 1.0);
     float angle = atan(vRingPosition.y, vRingPosition.x);
 
-    float innerBand = 1.0 - smoothstep(0.23, 0.36, radial);
-    float mainBand = smoothstep(0.25, 0.36, radial) * (1.0 - smoothstep(0.69, 0.78, radial));
-    float outerBand = smoothstep(0.67, 0.79, radial);
-    vec3 ruby = mix(vec3(0.19, 0.025, 0.035), vec3(0.40, 0.095, 0.12), smoothstep(0.0, 0.30, radial));
-    vec3 champagne = mix(vec3(0.78, 0.63, 0.43), vec3(0.91, 0.82, 0.68), smoothstep(0.34, 0.67, radial));
-    vec3 platinum = mix(vec3(0.49, 0.43, 0.37), vec3(0.25, 0.23, 0.22), smoothstep(0.78, 1.0, radial));
+    float orbitalDrift = uTime * mix(0.016, 0.005, radial);
+    float tangentialStreak = valueNoise1D(angle * 3.0 - orbitalDrift);
+    float broadGrain = valueNoise1D(radial * 34.0 + tangentialStreak * 0.35);
+    float midGrain = valueNoise1D(radial * 112.0 + tangentialStreak * 0.18);
+    float fineCyclesAcrossPixel = fwidth(radial) * 560.0 / 6.2831853;
+    float fineFilter = 1.0 - smoothstep(0.22, 0.5, fineCyclesAcrossPixel);
+    float fineGrain = sin(radial * 560.0 + tangentialStreak * 0.32) * fineFilter;
+
+    float innerBand = 1.0 - smoothstep(0.265, 0.30, radial);
+    float mainBand = smoothstep(0.255, 0.30, radial) * (1.0 - smoothstep(0.79, 0.84, radial));
+    float outerBand = smoothstep(0.79, 0.85, radial);
+    vec3 ruby = mix(vec3(0.19, 0.035, 0.055), vec3(0.34, 0.075, 0.105), smoothstep(0.0, 0.28, radial));
+    vec3 champagne = mix(vec3(0.68, 0.57, 0.42), vec3(0.79, 0.70, 0.56), smoothstep(0.32, 0.78, radial));
+    vec3 platinum = mix(vec3(0.48, 0.42, 0.36), vec3(0.25, 0.23, 0.22), smoothstep(0.84, 1.0, radial));
     vec3 baseColor = ruby * innerBand + champagne * mainBand + platinum * outerBand;
 
-    float broadDivision = sin(radial * 238.0 + sin(angle * 4.0) * 0.16);
-    float microRinglets = sin(radial * 910.0 + sin(angle * 7.0) * 0.12);
-    float division = smoothstep(0.91, 0.995, abs(broadDivision));
-    float fineGrain = 0.91 + 0.09 * microRinglets;
-    float orbitalSpeed = mix(0.15, 0.045, radial);
-    float angularDust = floor(angle * 176.0 - uTime * orbitalSpeed);
-    float radialDust = floor(radial * 420.0);
-    float dust = hash21(vec2(angularDust, radialDust));
-    float sparkle = smoothstep(0.965, 0.998, dust) * (0.25 + 0.75 * mainBand);
-    float texture = mix(1.0, 0.47, division) * fineGrain;
-    baseColor *= texture * (0.93 + dust * 0.13);
-    baseColor += vec3(0.22, 0.15, 0.09) * sparkle * 0.12;
+    float cassiniGapA = 1.0 - 0.48 * (1.0 - smoothstep(0.006, 0.014, abs(radial - 0.39)));
+    float cassiniGapB = 1.0 - 0.32 * (1.0 - smoothstep(0.004, 0.011, abs(radial - 0.585)));
+    float cassiniGapC = 1.0 - 0.28 * (1.0 - smoothstep(0.005, 0.013, abs(radial - 0.715)));
+    float radialTexture = 0.88 + broadGrain * 0.15 + midGrain * 0.07 + fineGrain * 0.018;
+    float divisions = cassiniGapA * cassiniGapB * cassiniGapC;
+    float streakLight = 0.985 + tangentialStreak * 0.025;
+    baseColor *= radialTexture * divisions * streakLight;
 
-    vec3 toPlanet = uPlanetCenter - vWorldPosition;
-    float rayDistance = dot(toPlanet, normalize(uSunDir));
-    vec3 closestPoint = vWorldPosition + normalize(uSunDir) * max(rayDistance, 0.0);
-    float missDistance = length(closestPoint - uPlanetCenter);
-    float penumbra = max(0.035, uPlanetRadius * 0.012);
-    float sphereHit = 1.0 - smoothstep(uPlanetRadius - penumbra, uPlanetRadius + penumbra, missDistance);
-    float eclipse = sphereHit * step(0.0, rayDistance);
-    float illumination = mix(1.0, 0.18, eclipse);
+    vec3 rayOrigin = vWorldPosition - uPlanetCenter;
+    vec3 rayDirection = normalize(uSunDir);
+    float rayProjection = dot(rayOrigin, rayDirection);
+    float sphereConstant = dot(rayOrigin, rayOrigin) - uPlanetRadius * uPlanetRadius;
+    float discriminant = rayProjection * rayProjection - sphereConstant;
+    float farRoot = -rayProjection + sqrt(max(discriminant, 0.0));
+    float forwardRay = step(0.0, -rayProjection) * step(0.0, farRoot);
+    float exactSphereHit = step(0.0, discriminant) * forwardRay;
+    vec3 closestApproach = rayOrigin - rayDirection * rayProjection;
+    float impactParameter = length(closestApproach);
+    float penumbra = max(0.025, uPlanetRadius * 0.0045);
+    float softShadow = 1.0 - smoothstep(uPlanetRadius - penumbra, uPlanetRadius + penumbra, impactParameter);
+    float eclipse = forwardRay * max(exactSphereHit, softShadow);
+    float illumination = mix(1.0, 0.16, eclipse);
     baseColor *= illumination;
-    baseColor = min(baseColor, vec3(0.80));
+    baseColor = min(baseColor, vec3(0.82));
 
-    float innerFade = smoothstep(0.0, 0.035, radial);
-    float outerFade = 1.0 - smoothstep(0.91, 1.0, radial);
-    float density = mix(0.32, 0.94, division) * mix(0.88, 1.0, fineGrain);
-    float alpha = innerFade * outerFade * density;
+    float innerFade = smoothstep(0.0, 0.018, radial);
+    float outerFade = 1.0 - smoothstep(0.965, 1.0, radial);
+    float density = mix(0.36, 0.88, mainBand + innerBand * 0.3 + outerBand * 0.12);
+    float alpha = innerFade * outerFade * density * mix(1.0, 0.72, eclipse) * uOpacity;
     gl_FragColor = vec4(baseColor, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -135,13 +153,16 @@ export default function KineticStackHorizon() {
 
     const planetGeometry = new THREE.SphereGeometry(PLANET_RADIUS, 192, 128);
     const planetMaterial = new THREE.ShaderMaterial({
-      uniforms: { uSunDir: { value: SUN_DIRECTION.clone() } },
+      uniforms: {
+        uSunDir: { value: SUN_DIRECTION.clone() },
+        uOpacity: { value: 1 },
+      },
       vertexShader: PLANET_VERTEX_SHADER,
       fragmentShader: PLANET_FRAGMENT_SHADER,
       side: THREE.FrontSide,
       depthTest: true,
       depthWrite: true,
-      transparent: false,
+      transparent: true,
       toneMapped: true,
     });
     const planet = new THREE.Mesh(planetGeometry, planetMaterial);
@@ -157,6 +178,7 @@ export default function KineticStackHorizon() {
         uPlanetRadius: { value: PLANET_RADIUS },
         uPlanetCenter: { value: PLANET_CENTER.clone() },
         uSunDir: { value: SUN_DIRECTION.clone() },
+        uOpacity: { value: 1 },
       },
       vertexShader: RING_VERTEX_SHADER,
       fragmentShader: RING_FRAGMENT_SHADER,
@@ -169,8 +191,9 @@ export default function KineticStackHorizon() {
     });
     const rings = new THREE.Mesh(ringGeometry, ringMaterial);
     rings.position.copy(PLANET_CENTER);
-    rings.rotation.set(1.02, 0, 0.18);
-    rings.renderOrder = 1;
+    rings.rotation.set(-0.65, 0, -0.55);
+    rings.renderOrder = 0;
+    planet.renderOrder = 1;
 
     root.add(rings, planet);
     planetMaterialRef.current = planetMaterial;
@@ -190,7 +213,15 @@ export default function KineticStackHorizon() {
   useFrame((_, delta) => {
     const dt = Math.min(Math.max(delta, 0), 1 / 30);
     simTimeRef.current += dt;
-    if (ringMaterialRef.current) ringMaterialRef.current.uniforms.uTime.value = simTimeRef.current;
+    const storyProgress = typeof document === "undefined"
+      ? 0
+      : Number(document.documentElement.dataset.storyProgress ?? 0);
+    const opacity = 1 - THREE.MathUtils.smoothstep(storyProgress, 0.075, 0.235);
+    if (ringMaterialRef.current) {
+      ringMaterialRef.current.uniforms.uTime.value = simTimeRef.current;
+      ringMaterialRef.current.uniforms.uOpacity.value = opacity;
+    }
+    if (planetMaterialRef.current) planetMaterialRef.current.uniforms.uOpacity.value = opacity;
   });
 
   return <group ref={rootRef} />;
