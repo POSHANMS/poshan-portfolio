@@ -1,25 +1,19 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { Canvas } from "@react-three/fiber";
 import * as THREE from "three";
 import { CinematicCamera } from "@/animations/scrollCamera";
 import { useDeviceSize } from "@/hooks/useDeviceSize";
 import { PowerUpStageValues } from "@/animations/powerUpSequence";
-import { WormholeValues } from "@/animations/wormholeLaptop";
 import NebulaBackground from "./NebulaBackground";
 import StarField from "./StarField";
 import ShootingStars from "./ShootingStars";
-import DeepSpaceGlobe from "./DeepSpaceGlobe";
 import VolumetricRays from "./VolumetricRays";
 import MagneticParticles from "./MagneticParticles";
 import FloatingHexParticles from "./FloatingHexParticles";
+import KineticStackHorizon from "./KineticStackHorizon";
 import ObsidianSkillCubes from "./ObsidianSkillCubes";
-import FloatingLaptop from "./FloatingLaptop";
-import WormholeLaptopEntry from "./WormholeLaptopEntry";
-import ActOneHoloFX from "./ActOneHoloFX";
-import NeonGrid from "./NeonGrid";
-import FloorRings from "./FloorRings";
 import PostProcessing from "./PostProcessing";
 import StoryWorld from "./StoryWorld";
 import ActFourWorld from "./ActFourWorld";
@@ -42,9 +36,6 @@ interface SceneProps {
   powerUpStage?: string;
   powerUpValues?: PowerUpStageValues;
   isPowerUpActive?: boolean;
-  wormholeValues?: WormholeValues;
-  wormholeActive?: boolean;
-  lensDistortion?: number;
   actFourPhase?: ActFourPhase;
   actFourProjectIndex?: number;
   warpCharge?: React.RefObject<number>;
@@ -53,28 +44,23 @@ interface SceneProps {
 function SceneLights({
   powerUpValues,
   isPowerUpActive,
-  laptopBoundaryFade,
-  floorBoundaryFade,
   isProjectCore,
+  isActOne,
   isActFive,
   isActSix,
 }: {
   powerUpValues?: PowerUpStageValues;
   isPowerUpActive?: boolean;
-  laptopBoundaryFade: number;
-  floorBoundaryFade: number;
   isProjectCore: boolean;
+  isActOne: boolean;
   isActFive: boolean;
   isActSix: boolean;
 }) {
   // Smooth multipliers — direct JSX calculation, no useFrame mutation hacks
   const s = isPowerUpActive && powerUpValues ? powerUpValues.sceneOpacity : 1;
-  const f = (isPowerUpActive && powerUpValues ? powerUpValues.floorOpacity : 1) * floorBoundaryFade;
-  const fl = isPowerUpActive && powerUpValues ? powerUpValues.floorFlicker : 1;
-  const l = (isPowerUpActive && powerUpValues ? powerUpValues.laptopOpacity : 1) * laptopBoundaryFade;
   const st = isPowerUpActive && powerUpValues ? powerUpValues.starsOpacity : 1;
-  const g = isPowerUpActive && powerUpValues ? powerUpValues.globeOpacity : 1;
-  const exteriorLight = isProjectCore || isActFive || isActSix ? 0.08 : 1;
+  const actOneLightSuppression = isActOne ? 0 : 1;
+  const exteriorLight = (isProjectCore || isActFive || isActSix ? 0.08 : 1) * actOneLightSuppression;
 
   return (
     <>
@@ -87,22 +73,16 @@ function SceneLights({
       <pointLight position={[14, 10, -22]} intensity={2.8 * st * exteriorLight} color="#ff1744" distance={90} decay={2} />
       <spotLight position={[4, 7, 5]} angle={0.5} penumbra={0.8} intensity={1.4 * s * exteriorLight} color="#ff1744" distance={55} />
 
-      {/* Floor grid lights */}
-      <pointLight position={[0.8, -1.0, 0]} intensity={2.2 * f * fl * exteriorLight} color="#ff1744" distance={14} decay={2} />
-      <pointLight position={[-2, -0.3, 2]} intensity={1.0 * f * fl * exteriorLight} color="#cc1133" distance={10} decay={2} />
-      <pointLight position={[0, -1.5, 5]} intensity={1.5 * f * fl * exteriorLight} color="#660010" distance={20} decay={2} />
-
-      {/* Laptop area lights */}
-      <pointLight position={[2.5, 1.0, 0.5]} intensity={1.4 * l * exteriorLight} color="#ff1744" distance={12} decay={2} />
-      <pointLight position={[-1, 1.5, 3]} intensity={0.7 * l * exteriorLight} color="#ff8a80" distance={10} decay={2} />
+      {/* Red environment fill retained for the surviving story scenes. */}
+      <pointLight position={[0.8, -1.0, 0]} intensity={2.2 * s * exteriorLight} color="#ff1744" distance={14} decay={2} />
+      <pointLight position={[-2, -0.3, 2]} intensity={1.0 * s * exteriorLight} color="#cc1133" distance={10} decay={2} />
+      <pointLight position={[0, -1.5, 5]} intensity={1.5 * s * exteriorLight} color="#660010" distance={20} decay={2} />
+      <pointLight position={[2.5, 1.0, 0.5]} intensity={1.4 * s * exteriorLight} color="#ff1744" distance={12} decay={2} />
+      <pointLight position={[-1, 1.5, 3]} intensity={0.7 * s * exteriorLight} color="#ff8a80" distance={10} decay={2} />
 
       {/* Background / star lights */}
       <pointLight position={[0, 8, -30]} intensity={1.0 * st * exteriorLight} color="#ff1744" distance={60} decay={2} />
       <pointLight position={[-8, 3, 2]} intensity={0.4 * st * exteriorLight} color="#ff3355" distance={30} decay={2} />
-
-      {/* Globe accent light — casts real-time reflections on the floor */}
-      <pointLight position={[4.5, 2.5, -8]} intensity={3.5 * g * exteriorLight} color="#ff1744" distance={25} decay={2} />
-      <pointLight position={[4.5, 0.5, -8]} intensity={2.0 * g * exteriorLight} color="#800010" distance={20} decay={2} />
 
     </>
   );
@@ -113,9 +93,6 @@ export default function Scene({
   powerUpStage,
   powerUpValues,
   isPowerUpActive,
-  wormholeValues,
-  wormholeActive = false,
-  lensDistortion = 0,
   actFourPhase = "act3",
   actFourProjectIndex = 0,
   warpCharge,
@@ -132,36 +109,19 @@ export default function Scene({
 
   const { deviceTier } = useDeviceSize();
   const isMobile = deviceTier === "mobile";
-  const laptopScreenRef = useRef<THREE.Mesh | null>(null);
   const cardContrast = useMemo<CardContrastUniforms>(() => ({
     uCardCenter: { value: new THREE.Vector2(0, 0) },
     uCardHalfSize: { value: new THREE.Vector2(0.22, 0.28) },
     uCardDim: { value: 0 },
   }), []);
 
-  const showFloor = !isPowerUpActive || (powerUpValues && powerUpValues.floorOpacity > 0.0001);
-  const showGlobe = !isPowerUpActive || (powerUpValues && powerUpValues.globeOpacity > 0.0001);
   const showStars = !isPowerUpActive || (powerUpValues && powerUpValues.starsOpacity > 0.0001);
   const showCubes = !isPowerUpActive || (powerUpValues && powerUpValues.cubesOpacity > 0.0001);
-  // Keep the laptop unchanged through Act II, then dissolve it across the
-  // handoff instead of dropping its entire group at the Act III boundary.
-  const laptopBoundaryFade = 1 - smoothstep(0.515, 0.545, scrollProgress);
-  const floorBoundaryFade = 1 - smoothstep(0.515, 0.545, scrollProgress);
-  const showLegacyGlobe = scrollProgress < 0.55 || scrollProgress > 0.85;
-
-  // During the wormhole, the normal reveal never gets a frame. The model appears
-  // only once its portal transform has started, preventing a duplicate flash.
-  const showLaptop = wormholeActive && wormholeValues
-    ? wormholeValues.laptopScale > 0.001
-    : scrollProgress < 0.65 && laptopBoundaryFade > 0.005 && (!isPowerUpActive || (powerUpValues && powerUpValues.laptopOpacity > 0.0001));
-
-  const floorOpacity = powerUpValues?.floorOpacity ?? 1;
   const starsOpacity = powerUpValues?.starsOpacity ?? 1;
-  const globeOpacity = powerUpValues?.globeOpacity ?? 1;
-  const laptopOpacity = powerUpValues?.laptopOpacity ?? 1;
   const cubesOpacity = powerUpValues?.cubesOpacity ?? 1;
+  const actOneHorizonVisible = scrollProgress < 0.36;
   const actThreeExitOpacity = 1 - smoothstep(ACT_THREE_EXIT_START, ACT_THREE_EXIT_END, scrollProgress);
-  const hologramVisible = powerUpStage === "ui" || powerUpStage === "complete" || (!isPowerUpActive && !wormholeActive);
+  const hologramVisible = powerUpStage === "ui" || powerUpStage === "complete" || !isPowerUpActive;
   const skillVaultStrength = smoothstep(0.55, 0.62, scrollProgress) * (1 - smoothstep(0.80, 0.85, scrollProgress));
   const exteriorStrength = 1 - skillVaultStrength;
   // Act V is a true location change: retain the stars, but leave the physical desk-world behind.
@@ -214,7 +174,7 @@ export default function Scene({
           far: 300,
         }}
       >
-        <CinematicCamera scrollProgress={scrollProgress} lensDistortion={lensDistortion} actFourPhase={actFourPhase} actFourProjectIndex={actFourProjectIndex} actFourExitProgress={actFourExitProgress} warpCharge={warpCharge} />
+        <CinematicCamera scrollProgress={scrollProgress} actFourPhase={actFourPhase} actFourProjectIndex={actFourProjectIndex} actFourExitProgress={actFourExitProgress} warpCharge={warpCharge} />
 
         <color attach="background" args={["#000000"]} />
         {isActFive && <fogExp2 attach="fog" args={["#040103", 0.026]} />}
@@ -223,8 +183,7 @@ export default function Scene({
         <SceneLights
           powerUpValues={powerUpValues}
           isPowerUpActive={isPowerUpActive}
-          laptopBoundaryFade={laptopBoundaryFade}
-          floorBoundaryFade={floorBoundaryFade}
+          isActOne={actOneHorizonVisible}
           isProjectCore={isInsideProjectCore}
           isActFive={isActFive}
           isActSix={isActSix}
@@ -253,53 +212,21 @@ export default function Scene({
             {!isActFive && !isActSix && !actFourOwnsScene && <ShootingStars />}
           </group>
 
-          <group visible={showGlobe && showLegacyGlobe && !isActFive && !isActSix && !actFourOwnsScene}>
-            <DeepSpaceGlobe scrollProgress={scrollProgress} globeOpacity={globeOpacity * exteriorStrength * (isInsideProjectCore || actFourExteriorActive ? 0 : 1)} />
-          </group>
-
           {!actFourOwnsScene && !isActFive && !isActSix && <VolumetricRays />}
           {!actFourOwnsScene && !isActFive && !isActSix && <MagneticParticles />}
           {!actFourOwnsScene && !isActFive && !isActSix && <FloatingHexParticles />}
 
-          <group visible={showCubes && !isActFive && !isActSix && (!actFourOwnsScene || actThreeExitOpacity > 0.005)}>
+          <group visible={actOneHorizonVisible}>
+            <KineticStackHorizon />
+          </group>
+
+          <group visible={showCubes && scrollProgress >= 0.548 && scrollProgress < 0.825 && !isActFive && !isActSix && (!actFourOwnsScene || actThreeExitOpacity > 0.005)}>
             <ObsidianSkillCubes
               mode={scrollProgress >= 0.55 && scrollProgress <= 0.825 ? "showcase" : "ambient"}
               cubesOpacity={cubesOpacity}
               scrollProgress={scrollProgress}
               actFourPhase={actFourPhase}
             />
-          </group>
-
-          {/* Wormhole entry effects — only renders when active */}
-          {wormholeActive && wormholeValues && (
-            <WormholeLaptopEntry
-              wormholeValues={wormholeValues}
-              isActive={wormholeActive}
-            />
-          )}
-
-          <group visible={!!showLaptop && !actFourOwnsScene && !isActFive && !isActSix}>
-            <FloatingLaptop
-              powerUpStage={powerUpStage}
-              laptopOpacity={laptopOpacity}
-              boundaryOpacity={laptopBoundaryFade}
-              scrollProgress={scrollProgress}
-              wormholeValues={wormholeValues}
-              wormholeActive={wormholeActive}
-              laptopScreenRef={laptopScreenRef}
-              actFourPhase={actFourPhase}
-            />
-            {/* Act 1 Gemini Holographic FX (Binary Code Rain, Assembly Helix, Floating HUD Widgets) */}
-            <ActOneHoloFX
-              scrollProgress={scrollProgress}
-              powerUpStage={powerUpStage}
-              laptopOpacity={laptopOpacity * laptopBoundaryFade}
-            />
-          </group>
-
-          <group visible={showFloor && scrollProgress < 0.55 && !actFourOwnsScene && !isActFive && !isActSix}>
-            <NeonGrid floorOpacity={floorOpacity * floorBoundaryFade} />
-            <FloorRings />
           </group>
 
           {!actFourOwnsScene && !isActFive && !isActSix && <StoryWorld scrollProgress={scrollProgress} actFourPhase={actFourPhase} />}

@@ -27,7 +27,7 @@ const LOG_LINES = [
   { threshold: 18, text: ">> FULL STACK DEVELOPER PROFILE READY" },
   { threshold: 32, text: ">> BE CSE 2026 CONTEXT INDEXED" },
   { threshold: 48, text: ">> PROJECT BEACONS PRIMED" },
-  { threshold: 65, text: ">> LAPTOP PORTAL WARMING" },
+  { threshold: 65, text: ">> PROFILE CHAPTER READY" },
   { threshold: 82, text: ">> SKILL CONSTELLATION READY" },
   { threshold: 95, text: ">> OPENING HERO SCENE..." },
 ];
