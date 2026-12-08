@@ -1,141 +1,213 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 
+const FOCUS_DISTANCE = 14;
 const PLANET_CENTER = new THREE.Vector3(-5.8, 1.45, -1.25);
 const PLANET_RADIUS = 5.05;
-const RING_INNER_RADIUS = 5.08;
-const RING_OUTER_RADIUS = 12.4;
-const SUN_DIRECTION = new THREE.Vector3(0.78, 0.48, 0.4).normalize();
+const RING_INNER_RADIUS = PLANET_RADIUS * 1.44;
+const RING_OUTER_RADIUS = PLANET_RADIUS * 2.26;
+const SHADOW_SUN = new THREE.Vector3(-0.42, 0.57, 0.70).normalize();
 
-// Vertex math: transform the sphere position and its normal into world space; the planet mesh uses translation only.
-const PLANET_VERTEX_SHADER = /* glsl */ `
-  varying vec3 vWorldPosition;
-  varying vec3 vWorldNormal;
+// The camera-aligned basis aims the outer major-axis apex at u≈0.93, v≈0.77.
+// The minor axis is raised 22° above the view ray, giving the ring a shallow ellipse.
+const INITIAL_CAMERA_FORWARD = new THREE.Vector3(0, -0.139, -0.990).normalize();
+const INITIAL_CAMERA_UP = new THREE.Vector3(0, 0.990, -0.139).normalize();
+const INITIAL_CAMERA_RIGHT = new THREE.Vector3(1, 0, 0);
+const MAJOR_AXIS_TILT = THREE.MathUtils.degToRad(24);
+const RING_PLANE_ELEVATION = THREE.MathUtils.degToRad(22);
+const RING_AXIS_X = INITIAL_CAMERA_RIGHT.clone().multiplyScalar(Math.cos(MAJOR_AXIS_TILT))
+  .addScaledVector(INITIAL_CAMERA_UP, Math.sin(MAJOR_AXIS_TILT)).normalize();
+const RING_AXIS_PERPENDICULAR = INITIAL_CAMERA_RIGHT.clone().multiplyScalar(-Math.sin(MAJOR_AXIS_TILT))
+  .addScaledVector(INITIAL_CAMERA_UP, Math.cos(MAJOR_AXIS_TILT)).normalize();
+const RING_AXIS_Y = RING_AXIS_PERPENDICULAR.clone().multiplyScalar(Math.sin(RING_PLANE_ELEVATION))
+  .addScaledVector(INITIAL_CAMERA_FORWARD, Math.cos(RING_PLANE_ELEVATION)).normalize();
+const RING_NORMAL = RING_AXIS_X.clone().cross(RING_AXIS_Y).normalize();
+
+const VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
 
   void main() {
-    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-    vWorldPosition = worldPosition.xyz;
-    vWorldNormal = normalize(mat3(modelMatrix) * normal);
-    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 
-// Fragment math: an eighth-power Fresnel keeps the body black and confines warm light to the upper-right sunlit limb.
-const PLANET_FRAGMENT_SHADER = /* glsl */ `
+// Each pixel creates one camera ray. We solve the sphere quadratic and ring
+// plane intersection directly; this avoids tessellation, depth ambiguity, and raymarch loops.
+const FRAGMENT_SHADER = /* glsl */ `
+  uniform float uAspect;
+  uniform float uTanHalfFov;
   uniform float uOpacity;
-  uniform vec3 uSunDir;
-  varying vec3 vWorldPosition;
-  varying vec3 vWorldNormal;
-
-  void main() {
-    vec3 normal = normalize(vWorldNormal);
-    vec3 viewDir = normalize(cameraPosition - vWorldPosition);
-    float sunFacing = dot(normal, normalize(uSunDir));
-    float fresnel = pow(1.0 - max(dot(normal, viewDir), 0.0), 8.0);
-    float sunGate = smoothstep(0.52, 0.88, sunFacing);
-    float upperRightGate = smoothstep(-0.08, 0.5, normal.y) * smoothstep(-0.12, 0.42, normal.x);
-    float limb = fresnel * sunGate * upperRightGate;
-    vec3 body = vec3(0.004, 0.004, 0.006);
-    vec3 warmLimb = mix(vec3(0.52, 0.25, 0.14), vec3(0.74, 0.63, 0.46), smoothstep(0.55, 0.92, sunFacing));
-    vec3 color = min(body + warmLimb * limb, vec3(0.78));
-    gl_FragColor = vec4(color, uOpacity);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }
-`;
-
-// Fragment math: radial band/noise functions create anti-aliased dust lanes; an analytic forward ray/sphere test casts the eclipse.
-const RING_VERTEX_SHADER = /* glsl */ `
-  varying vec2 vRingPosition;
-  varying vec3 vWorldPosition;
-
-  void main() {
-    vRingPosition = position.xy;
-    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-    vWorldPosition = worldPosition.xyz;
-    gl_Position = projectionMatrix * viewMatrix * worldPosition;
-  }
-`;
-
-const RING_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
-  uniform float uOpacity;
-  uniform float uInnerRadius;
-  uniform float uOuterRadius;
-  uniform float uPlanetRadius;
+  uniform vec2 uResolution;
   uniform vec3 uPlanetCenter;
-  uniform vec3 uSunDir;
-  varying vec2 vRingPosition;
-  varying vec3 vWorldPosition;
+  uniform vec3 uRingCenter;
+  uniform vec3 uRingAxisX;
+  uniform vec3 uRingAxisY;
+  uniform vec3 uRingNormal;
+  uniform vec3 uSunDirection;
+  varying vec2 vUv;
 
-  float hash11(float value) {
-    value = fract(value * 0.1031);
-    value *= value + 33.33;
-    value *= value + value;
-    return fract(value);
+  float hash11(float x) {
+    x = fract(x * 0.1031);
+    x *= x + 33.33;
+    x *= x + x;
+    return fract(x);
   }
 
-  float valueNoise1D(float value) {
-    float cell = floor(value);
-    float fraction = fract(value);
-    float blend = fraction * fraction * (3.0 - 2.0 * fraction);
-    return mix(hash11(cell), hash11(cell + 1.0), blend);
+  float hash21(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+
+  vec3 starTint(float temperature) {
+    vec3 cool = vec3(0.56, 0.68, 0.88);
+    vec3 neutral = vec3(0.78, 0.80, 0.82);
+    vec3 warm = vec3(0.88, 0.66, 0.45);
+    return temperature < 0.56
+      ? mix(cool, neutral, temperature / 0.56)
+      : mix(neutral, warm, (temperature - 0.56) / 0.44);
+  }
+
+  // One hashed star at most per cell; the AA radius is measured in physical pixels.
+  vec3 starLayer(vec2 pixel, float cellSize, float probability, float baseRadius, float seed) {
+    vec2 grid = pixel / cellSize;
+    vec2 cell = floor(grid);
+    float selector = hash21(cell + seed);
+    if (selector > probability) return vec3(0.0);
+
+    vec2 center = vec2(hash21(cell + seed + 7.13), hash21(cell + seed + 19.71));
+    vec2 delta = (fract(grid) - center) * cellSize;
+    float distanceToStar = length(delta);
+    float starRadius = baseRadius + hash21(cell + seed + 31.9) * baseRadius * 0.5;
+    float aa = max(fwidth(distanceToStar), 0.35);
+    float core = 1.0 - smoothstep(starRadius - aa, starRadius + aa, distanceToStar);
+    float brightness = mix(0.28, 0.82, hash21(cell + seed + 43.7));
+    return starTint(hash21(cell + seed + 59.3)) * core * brightness;
+  }
+
+  // Six independently filtered radial frequencies form Cassini-like dust filaments.
+  float radialFilaments(float radius, float frequency, float seed) {
+    float coordinate = radius * frequency;
+    float cell = floor(coordinate);
+    float phase = fract(coordinate);
+    float jitter = hash11(cell + seed);
+    float lineCenter = mix(0.18, 0.82, hash11(cell + seed + 13.7));
+    float lineWidth = mix(0.035, 0.16, hash11(cell + seed + 29.1));
+    float aa = max(fwidth(coordinate), 0.018);
+    float strand = 1.0 - smoothstep(lineWidth, lineWidth + aa, abs(phase - lineCenter));
+    float keep = 0.42 + 0.58 * jitter;
+    float pixelCycles = fwidth(coordinate);
+    float antialias = 1.0 - smoothstep(0.38, 0.95, pixelCycles);
+    return strand * keep * antialias;
+  }
+
+  vec3 starfield(vec2 uv) {
+    vec2 pixel = uv * uResolution;
+    vec3 stars = starLayer(pixel, 43.0, 0.18, 0.62, 2.0)
+      + starLayer(pixel, 101.0, 0.29, 0.88, 17.0);
+    return min(stars, vec3(0.72));
   }
 
   void main() {
-    float radius = length(vRingPosition);
-    float radial = clamp((radius - uInnerRadius) / (uOuterRadius - uInnerRadius), 0.0, 1.0);
-    float angle = atan(vRingPosition.y, vRingPosition.x);
+    vec2 ndc = vUv * 2.0 - 1.0;
+    vec3 rayDirection = normalize(vec3(ndc.x * uAspect * uTanHalfFov, ndc.y * uTanHalfFov, -1.0));
+    vec3 rayOrigin = vec3(0.0);
 
-    float orbitalDrift = uTime * mix(0.016, 0.005, radial);
-    float tangentialStreak = valueNoise1D(angle * 3.0 - orbitalDrift);
-    float broadGrain = valueNoise1D(radial * 34.0 + tangentialStreak * 0.35);
-    float midGrain = valueNoise1D(radial * 112.0 + tangentialStreak * 0.18);
-    float fineCyclesAcrossPixel = fwidth(radial) * 560.0 / 6.2831853;
-    float fineFilter = 1.0 - smoothstep(0.22, 0.5, fineCyclesAcrossPixel);
-    float fineGrain = sin(radial * 560.0 + tangentialStreak * 0.32) * fineFilter;
+    vec3 sphereOffset = rayOrigin - uPlanetCenter;
+    float sphereB = dot(sphereOffset, rayDirection);
+    float sphereC = dot(sphereOffset, sphereOffset) - ${PLANET_RADIUS.toFixed(2)} * ${PLANET_RADIUS.toFixed(2)};
+    float sphereDiscriminant = sphereB * sphereB - sphereC;
+    float sphereRoot = sqrt(max(sphereDiscriminant, 0.0));
+    float sphereNear = -sphereB - sphereRoot;
+    float sphereFar = -sphereB + sphereRoot;
+    float planetDistance = sphereNear > 0.0 ? sphereNear : sphereFar;
+    bool planetHit = sphereDiscriminant >= 0.0 && planetDistance > 0.0;
 
-    float innerBand = 1.0 - smoothstep(0.265, 0.30, radial);
-    float mainBand = smoothstep(0.255, 0.30, radial) * (1.0 - smoothstep(0.79, 0.84, radial));
-    float outerBand = smoothstep(0.79, 0.85, radial);
-    vec3 ruby = mix(vec3(0.19, 0.035, 0.055), vec3(0.34, 0.075, 0.105), smoothstep(0.0, 0.28, radial));
-    vec3 champagne = mix(vec3(0.68, 0.57, 0.42), vec3(0.79, 0.70, 0.56), smoothstep(0.32, 0.78, radial));
-    vec3 platinum = mix(vec3(0.48, 0.42, 0.36), vec3(0.25, 0.23, 0.22), smoothstep(0.84, 1.0, radial));
-    vec3 baseColor = ruby * innerBand + champagne * mainBand + platinum * outerBand;
+    vec3 ringOffset = uRingCenter - rayOrigin;
+    float planeDenominator = dot(rayDirection, uRingNormal);
+    float ringDistance = abs(planeDenominator) > 0.00001
+      ? dot(ringOffset, uRingNormal) / planeDenominator
+      : -1.0;
+    vec3 ringPoint = rayOrigin + rayDirection * ringDistance;
+    vec3 fromRingCenter = ringPoint - uRingCenter;
+    vec2 ringCoordinates = vec2(dot(fromRingCenter, uRingAxisX), dot(fromRingCenter, uRingAxisY));
+    float ringRadius = length(ringCoordinates);
+    bool ringHit = ringDistance > 0.0 && ringRadius >= ${RING_INNER_RADIUS.toFixed(2)} && ringRadius <= ${RING_OUTER_RADIUS.toFixed(2)};
+    bool ringInFront = ringHit && (!planetHit || ringDistance < planetDistance);
 
-    float cassiniGapA = 1.0 - 0.48 * (1.0 - smoothstep(0.006, 0.014, abs(radial - 0.39)));
-    float cassiniGapB = 1.0 - 0.32 * (1.0 - smoothstep(0.004, 0.011, abs(radial - 0.585)));
-    float cassiniGapC = 1.0 - 0.28 * (1.0 - smoothstep(0.005, 0.013, abs(radial - 0.715)));
-    float radialTexture = 0.88 + broadGrain * 0.15 + midGrain * 0.07 + fineGrain * 0.018;
-    float divisions = cassiniGapA * cassiniGapB * cassiniGapC;
-    float streakLight = 0.985 + tangentialStreak * 0.025;
-    baseColor *= radialTexture * divisions * streakLight;
+    vec2 pixel = vUv * uResolution;
+    vec3 skyColor = starfield(vUv);
+    vec3 planetColor = vec3(0.002, 0.002, 0.003);
+    if (planetHit) {
+      vec3 surfacePoint = rayOrigin + rayDirection * planetDistance;
+      vec3 normal = normalize(surfacePoint - uPlanetCenter);
+      vec2 emergence = (vUv - vec2(0.40, 0.78)) * uResolution;
+      float localizedLobe = exp(-dot(emergence, emergence) / (2.2 * 2.2));
+      float fresnel = pow(1.0 - max(dot(normal, -rayDirection), 0.0), 12.0);
+      float sunlitGraze = fresnel * localizedLobe;
+      planetColor = min(planetColor + vec3(0.58, 0.39, 0.22) * sunlitGraze * 0.68, vec3(0.68));
+    }
 
-    vec3 rayOrigin = vWorldPosition - uPlanetCenter;
-    vec3 rayDirection = normalize(uSunDir);
-    float rayProjection = dot(rayOrigin, rayDirection);
-    float sphereConstant = dot(rayOrigin, rayOrigin) - uPlanetRadius * uPlanetRadius;
-    float discriminant = rayProjection * rayProjection - sphereConstant;
-    float farRoot = -rayProjection + sqrt(max(discriminant, 0.0));
-    float forwardRay = step(0.0, -rayProjection) * step(0.0, farRoot);
-    float exactSphereHit = step(0.0, discriminant) * forwardRay;
-    vec3 closestApproach = rayOrigin - rayDirection * rayProjection;
-    float impactParameter = length(closestApproach);
-    float penumbra = max(0.025, uPlanetRadius * 0.0045);
-    float softShadow = 1.0 - smoothstep(uPlanetRadius - penumbra, uPlanetRadius + penumbra, impactParameter);
-    float eclipse = forwardRay * max(exactSphereHit, softShadow);
-    float illumination = mix(1.0, 0.16, eclipse);
-    baseColor *= illumination;
-    baseColor = min(baseColor, vec3(0.82));
+    float normalizedRadius = (ringRadius - ${RING_INNER_RADIUS.toFixed(2)})
+      / (${RING_OUTER_RADIUS.toFixed(2)} - ${RING_INNER_RADIUS.toFixed(2)});
+    float angle = atan(ringCoordinates.y, ringCoordinates.x);
+    float octave14 = radialFilaments(normalizedRadius, 14.0, 2.0);
+    float octave34 = radialFilaments(normalizedRadius, 34.0, 7.0);
+    float octave78 = radialFilaments(normalizedRadius, 78.0, 13.0);
+    float octave165 = radialFilaments(normalizedRadius, 165.0, 21.0);
+    float octave340 = radialFilaments(normalizedRadius, 340.0, 31.0);
+    float octave680 = radialFilaments(normalizedRadius, 680.0, 43.0);
+    float filamentDensity = octave14 * 0.20 + octave34 * 0.19 + octave78 * 0.17
+      + octave165 * 0.16 + octave340 * 0.15 + octave680 * 0.13;
+    float keplerianSpeed = mix(0.045, 0.009, normalizedRadius);
+    float orbitalPattern = sin(angle * 16.0 + normalizedRadius * 180.0 + uTime * keplerianSpeed);
+    float tangentialStreaks = 0.88 + 0.12 * (0.5 + 0.5 * orbitalPattern);
+    float microDust = hash21(floor(pixel * 0.75) + floor(uTime * 0.5)) - 0.5;
 
-    float innerFade = smoothstep(0.0, 0.018, radial);
-    float outerFade = 1.0 - smoothstep(0.965, 1.0, radial);
-    float density = mix(0.36, 0.88, mainBand + innerBand * 0.3 + outerBand * 0.12);
-    float alpha = innerFade * outerFade * density * mix(1.0, 0.72, eclipse) * uOpacity;
-    gl_FragColor = vec4(baseColor, alpha);
+    vec3 burgundy = mix(vec3(0.107, 0.008, 0.020), vec3(0.270, 0.024, 0.051), smoothstep(0.0, 0.28, normalizedRadius));
+    vec3 champagne = mix(vec3(0.53, 0.39, 0.24), vec3(0.69, 0.59, 0.43), smoothstep(0.30, 0.74, normalizedRadius));
+    vec3 umberGroove = vec3(0.045, 0.031, 0.019);
+    vec3 taupe = mix(vec3(0.36, 0.30, 0.23), vec3(0.15, 0.125, 0.105), smoothstep(0.74, 1.0, normalizedRadius));
+    float innerMask = 1.0 - smoothstep(0.255, 0.30, normalizedRadius);
+    float mainMask = smoothstep(0.255, 0.30, normalizedRadius) * (1.0 - smoothstep(0.73, 0.78, normalizedRadius));
+    float outerMask = smoothstep(0.73, 0.78, normalizedRadius);
+    vec3 bandColor = burgundy * innerMask + champagne * mainMask + taupe * outerMask;
+    float groove = 1.0 - smoothstep(0.12, 0.42, filamentDensity);
+    vec3 ringColor = mix(umberGroove, bandColor, 0.48 + 0.52 * groove);
+    ringColor *= (0.91 + filamentDensity * 0.48 + microDust * 0.018) * tangentialStreaks;
+
+    // The light ray from each ring fragment toward the sun tests the planet sphere analytically.
+    vec3 fromPlanet = ringPoint - uPlanetCenter;
+    float rayToSun = dot(fromPlanet, normalize(uSunDirection));
+    float impactSquared = dot(fromPlanet, fromPlanet) - rayToSun * rayToSun;
+    float shadowHit = step(0.0, -rayToSun)
+      * step(0.0, ${PLANET_RADIUS.toFixed(2)} * ${PLANET_RADIUS.toFixed(2)} - impactSquared);
+    float impact = sqrt(max(impactSquared, 0.0));
+    float penumbra = smoothstep(${PLANET_RADIUS.toFixed(2)} - 0.025, ${PLANET_RADIUS.toFixed(2)} + 0.025, impact);
+    float sunlight = mix(1.0, 0.15, shadowHit * (1.0 - penumbra));
+    ringColor *= sunlight;
+    ringColor = min(ringColor, vec3(0.72));
+
+    float edgeWidth = max(fwidth(normalizedRadius), 0.0012);
+    float innerEdge = smoothstep(0.0, edgeWidth * 2.0, normalizedRadius);
+    float outerEdge = 1.0 - smoothstep(1.0 - edgeWidth * 2.4, 1.0, normalizedRadius);
+    float dustyTaper = smoothstep(0.0, 0.025, normalizedRadius) * (1.0 - smoothstep(0.965, 1.0, normalizedRadius));
+    float opticalDepth = mix(0.18, 0.92, clamp(0.25 + filamentDensity * 1.55, 0.0, 1.0));
+    float sunlitAlpha = opticalDepth * innerEdge * outerEdge * dustyTaper;
+    float shadowAlpha = mix(0.38, 0.68, clamp(filamentDensity * 1.7, 0.0, 1.0)) * innerEdge * outerEdge * dustyTaper;
+    float ringAlpha = mix(sunlitAlpha, shadowAlpha, shadowHit) * uOpacity;
+
+    vec3 sceneColor = planetHit ? planetColor : skyColor;
+    if (ringInFront) sceneColor = mix(sceneColor, ringColor, ringAlpha / max(uOpacity, 0.0001));
+    float filmGrain = (hash21(floor(pixel * 0.5)) - 0.5) * 0.024;
+    sceneColor = clamp(sceneColor + vec3(filmGrain), vec3(0.0), vec3(0.72));
+    gl_FragColor = vec4(sceneColor, uOpacity);
+
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -143,85 +215,86 @@ const RING_FRAGMENT_SHADER = /* glsl */ `
 
 export default function KineticStackHorizon() {
   const rootRef = useRef<THREE.Group>(null);
-  const planetMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
-  const ringMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
+  const materialRef = useRef<THREE.ShaderMaterial | null>(null);
   const simTimeRef = useRef(0);
+  const { camera, size } = useThree();
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
 
-    const planetGeometry = new THREE.SphereGeometry(PLANET_RADIUS, 192, 128);
-    const planetMaterial = new THREE.ShaderMaterial({
+    const geometry = new THREE.PlaneGeometry(2, 2);
+    const material = new THREE.ShaderMaterial({
       uniforms: {
-        uSunDir: { value: SUN_DIRECTION.clone() },
-        uOpacity: { value: 1 },
-      },
-      vertexShader: PLANET_VERTEX_SHADER,
-      fragmentShader: PLANET_FRAGMENT_SHADER,
-      side: THREE.FrontSide,
-      depthTest: true,
-      depthWrite: true,
-      transparent: true,
-      toneMapped: true,
-    });
-    const planet = new THREE.Mesh(planetGeometry, planetMaterial);
-    planet.position.copy(PLANET_CENTER);
-    planet.renderOrder = 0;
-
-    const ringGeometry = new THREE.RingGeometry(RING_INNER_RADIUS, RING_OUTER_RADIUS, 768, 12);
-    const ringMaterial = new THREE.ShaderMaterial({
-      uniforms: {
+        uAspect: { value: 1 },
+        uTanHalfFov: { value: 1 },
+        uOpacity: { value: 0 },
         uTime: { value: 0 },
-        uInnerRadius: { value: RING_INNER_RADIUS },
-        uOuterRadius: { value: RING_OUTER_RADIUS },
-        uPlanetRadius: { value: PLANET_RADIUS },
-        uPlanetCenter: { value: PLANET_CENTER.clone() },
-        uSunDir: { value: SUN_DIRECTION.clone() },
-        uOpacity: { value: 1 },
+        uResolution: { value: new THREE.Vector2(1, 1) },
+        uPlanetCenter: { value: new THREE.Vector3() },
+        uRingCenter: { value: new THREE.Vector3() },
+        uRingAxisX: { value: new THREE.Vector3() },
+        uRingAxisY: { value: new THREE.Vector3() },
+        uRingNormal: { value: new THREE.Vector3() },
+        uSunDirection: { value: new THREE.Vector3() },
       },
-      vertexShader: RING_VERTEX_SHADER,
-      fragmentShader: RING_FRAGMENT_SHADER,
-      side: THREE.DoubleSide,
+      vertexShader: VERTEX_SHADER,
+      fragmentShader: FRAGMENT_SHADER,
       transparent: true,
-      depthTest: true,
+      depthTest: false,
       depthWrite: false,
-      blending: THREE.NormalBlending,
+      side: THREE.DoubleSide,
       toneMapped: true,
     });
-    const rings = new THREE.Mesh(ringGeometry, ringMaterial);
-    rings.position.copy(PLANET_CENTER);
-    rings.rotation.set(-0.65, 0, -0.55);
-    rings.renderOrder = 0;
-    planet.renderOrder = 1;
-
-    root.add(rings, planet);
-    planetMaterialRef.current = planetMaterial;
-    ringMaterialRef.current = ringMaterial;
+    const quad = new THREE.Mesh(geometry, material);
+    quad.position.z = -FOCUS_DISTANCE;
+    quad.frustumCulled = false;
+    quad.renderOrder = 10;
+    root.add(quad);
+    materialRef.current = material;
 
     return () => {
-      root.remove(rings, planet);
-      ringGeometry.dispose();
-      ringMaterial.dispose();
-      planetGeometry.dispose();
-      planetMaterial.dispose();
-      planetMaterialRef.current = null;
-      ringMaterialRef.current = null;
+      root.remove(quad);
+      geometry.dispose();
+      material.dispose();
+      materialRef.current = null;
     };
   }, []);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(Math.max(delta, 0), 1 / 30);
     simTimeRef.current += dt;
-    const storyProgress = typeof document === "undefined"
-      ? 0
-      : Number(document.documentElement.dataset.storyProgress ?? 0);
-    const opacity = 1 - THREE.MathUtils.smoothstep(storyProgress, 0.075, 0.235);
-    if (ringMaterialRef.current) {
-      ringMaterialRef.current.uniforms.uTime.value = simTimeRef.current;
-      ringMaterialRef.current.uniforms.uOpacity.value = opacity;
-    }
-    if (planetMaterialRef.current) planetMaterialRef.current.uniforms.uOpacity.value = opacity;
+    const root = rootRef.current;
+    const material = materialRef.current;
+    if (!root || !material) return;
+
+    root.position.copy(camera.position);
+    root.quaternion.copy(camera.quaternion);
+    const perspectiveCamera = camera as THREE.PerspectiveCamera;
+    const fov = THREE.MathUtils.degToRad(perspectiveCamera.fov);
+    const quadHeight = 2 * FOCUS_DISTANCE * Math.tan(fov * 0.5);
+    const quadWidth = quadHeight * size.width / Math.max(size.height, 1);
+    const quad = root.children[0] as THREE.Mesh;
+    quad.scale.set(quadWidth * 0.5, quadHeight * 0.5, 1);
+
+    camera.updateMatrixWorld();
+    const viewMatrix = camera.matrixWorldInverse;
+    const uniforms = material.uniforms;
+    uniforms.uAspect.value = size.width / Math.max(size.height, 1);
+    uniforms.uTanHalfFov.value = Math.tan(fov * 0.5);
+    uniforms.uResolution.value.set(size.width, size.height);
+    uniforms.uPlanetCenter.value.copy(PLANET_CENTER).applyMatrix4(viewMatrix);
+    uniforms.uRingCenter.value.copy(PLANET_CENTER).applyMatrix4(viewMatrix);
+    uniforms.uRingAxisX.value.copy(RING_AXIS_X).transformDirection(viewMatrix);
+    uniforms.uRingAxisY.value.copy(RING_AXIS_Y).transformDirection(viewMatrix);
+    uniforms.uRingNormal.value.copy(RING_NORMAL).transformDirection(viewMatrix);
+    uniforms.uSunDirection.value.copy(SHADOW_SUN).transformDirection(viewMatrix);
+
+    const storyProgress = Number(document.documentElement.dataset.storyProgress ?? 0);
+    const opacity = 1 - THREE.MathUtils.smoothstep(storyProgress, 0.10, 0.21);
+    uniforms.uOpacity.value = opacity;
+    uniforms.uTime.value = simTimeRef.current;
+    quad.visible = opacity > 0.001;
   });
 
   return <group ref={rootRef} />;
