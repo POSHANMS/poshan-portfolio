@@ -153,6 +153,12 @@ export default function Scene({
   const isInsideProjectCore = actFourPhase === "act4_vault" || actFourPhase === "act4_warp_out";
   const showActFourStarfield = actFourPhase === "act4_exterior";
   const showExitStars = isExitingActFour;
+  const projectBeaconWindowActive = scrollProgress >= 0.83 && scrollProgress <= 0.93;
+  const shouldMountActFiveWorld = isActFive
+    || isExitingActFour
+    || actFourPhase === "act4_warp_in"
+    || actFourPhase === "act4_vault"
+    || actFourPhase === "act5";
 
   return (
     <div className="fixed inset-0 z-0 h-full w-full" style={{ background: "#000000" }}>
@@ -198,6 +204,7 @@ export default function Scene({
                 ? Math.max(starsOpacity, 0.24) * (0.24 + actFiveReveal * 0.76)
                 : starsOpacity * (isActFive || showActFourStarfield ? 1 : 0.24 + exteriorStrength * 0.76)}
               fineStarsOnly={smoothstep(0.5, 0.56, scrollProgress) * (1 - smoothstep(0.84, 0.88, scrollProgress))}
+              actOneFineStarsOnly={1 - smoothstep(0.18, 0.235, scrollProgress)}
               showHeroStars={!isActFive && !isActSix && !actFourOwnsScene}
               cardContrast={cardContrast}
               // Keep the shared starfield filling the camera view through the
@@ -229,9 +236,9 @@ export default function Scene({
             />
           </group>
 
-          {!actFourOwnsScene && !isActFive && !isActSix && <StoryWorld scrollProgress={scrollProgress} actFourPhase={actFourPhase} />}
+          {!actFourOwnsScene && !isActFive && !isActSix && projectBeaconWindowActive && <StoryWorld scrollProgress={scrollProgress} actFourPhase={actFourPhase} />}
           <group visible={actFourOwnsScene}><ActFourWorld phase={actFourPhase} projectIndex={actFourProjectIndex} warpCharge={warpCharge ?? { current: 0 }} /></group>
-          <ActFiveWorld
+          {shouldMountActFiveWorld && <ActFiveWorld
             scrollProgress={actFiveSceneProgress}
             actFourPhase={actFivePresentationPhase}
             cardContrast={cardContrast}
@@ -240,7 +247,7 @@ export default function Scene({
             exitTransitionProgress={actFourExitProgress}
             actFiveReveal={actFiveReveal}
             particleCount={deviceTier === "mobile" ? 4_200 : deviceTier === "tablet" ? 8_600 : 14_500}
-          />
+          />}
           <group visible={isActSix && !actFourExteriorActive}><ActSixWorld scrollProgress={scrollProgress} deviceTier={deviceTier} /></group>
 
           <PostProcessing

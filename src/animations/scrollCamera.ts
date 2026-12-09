@@ -92,21 +92,21 @@ const sceneCoordinates = [
     // Act I — hero establishing shot.
     camera: new THREE.Vector3(0, 2.717304, 7.6),
     lookAt: new THREE.Vector3(0, 1.483356, -1.18),
-    fov: 44,
+    fov: 23,
     progress: 0.0,
   },
   {
     // Hold the Act I horizon on its centerline while easing closer to the slab field.
     camera: new THREE.Vector3(0, 2.67, 7.2),
     lookAt: new THREE.Vector3(0, 1.43, -1.22),
-    fov: 42,
+    fov: 26,
     progress: 0.075,
   },
   {
     // The centered horizon eases into open space before the profile chapter.
     camera: new THREE.Vector3(0, 2.52, 6.8),
     lookAt: new THREE.Vector3(0, 1.43, -1.42),
-    fov: 40,
+    fov: 36,
     progress: 0.155,
   },
   {
