@@ -90,48 +90,48 @@ function sampleRigNoise(time: number, frequency: number, phase: number) {
 const sceneCoordinates = [
   {
     // Act I — hero establishing shot.
-    camera: new THREE.Vector3(0.15, 0.62, 8.4),
-    lookAt: new THREE.Vector3(0.72, -0.05, -1.18),
+    camera: new THREE.Vector3(0, 2.717304, 7.6),
+    lookAt: new THREE.Vector3(0, 1.483356, -1.18),
     fov: 44,
     progress: 0.0,
   },
   {
-    // Drift left first so the hero has parallax instead of a straight push.
-    camera: new THREE.Vector3(-0.95, 0.72, 7.0),
-    lookAt: new THREE.Vector3(0.95, -0.08, -1.22),
+    // Hold the Act I horizon on its centerline while easing closer to the slab field.
+    camera: new THREE.Vector3(0, 2.67, 7.2),
+    lookAt: new THREE.Vector3(0, 1.43, -1.22),
     fov: 42,
     progress: 0.075,
   },
   {
-    // The laptop starts taking over the frame as the entry probe launches.
-    camera: new THREE.Vector3(0.7, 0.42, 4.85),
-    lookAt: new THREE.Vector3(1.02, 0.04, -1.42),
-    fov: 37,
+    // The centered horizon eases into open space before the profile chapter.
+    camera: new THREE.Vector3(0, 2.52, 6.8),
+    lookAt: new THREE.Vector3(0, 1.43, -1.42),
+    fov: 40,
     progress: 0.155,
   },
   {
-    // Act II — screen portal lock. The frame should feel like it is holding breath.
-    camera: new THREE.Vector3(1.06, 0.31, 2.45),
-    lookAt: new THREE.Vector3(1.0, 0.22, -1.9),
-    fov: 32,
+    // Act II profile handoff holds a centered view with room for the editorial overlay.
+    camera: new THREE.Vector3(0.35, 0.31, 5.4),
+    lookAt: new THREE.Vector3(0.0, 0.18, -1.9),
+    fov: 43,
     progress: 0.235,
   },
   {
-    // Crossing the screen plane into the laptop world.
-    camera: new THREE.Vector3(0.72, 0.48, 1.06),
-    lookAt: new THREE.Vector3(0.42, 0.42, -4.05),
-    fov: 78,
+    // Continue through open space without a screen-plane dive.
+    camera: new THREE.Vector3(0.2, 0.38, 6.1),
+    lookAt: new THREE.Vector3(0.0, 0.28, -3.1),
+    fov: 48,
     progress: 0.34,
   },
   {
-    // Act II hold — inside-laptop world, calm enough to read.
-    camera: new THREE.Vector3(0.08, 0.66, 2.82),
-    lookAt: new THREE.Vector3(0.12, 0.2, -4.9),
-    fov: 64,
+    // Act II profile hold — calm framing behind the readable profile copy.
+    camera: new THREE.Vector3(0.08, 0.46, 6.4),
+    lookAt: new THREE.Vector3(0.12, 0.2, -4.0),
+    fov: 48,
     progress: 0.47,
   },
   {
-    // Pull back through the screen before skill constellation starts.
+    // Pull back from the profile chapter before the skill constellation starts.
     camera: new THREE.Vector3(1.25, 0.58, 3.85),
     lookAt: new THREE.Vector3(0.72, 0.08, -1.7),
     fov: 43,
@@ -231,14 +231,12 @@ function pointOnKeyedCurve(curve: THREE.CatmullRomCurve3, value: number, target:
 
 export function CinematicCamera({
   scrollProgress,
-  lensDistortion = 0,
   actFourPhase = "act3",
   actFourProjectIndex = 0,
   actFourExitProgress = 0,
   warpCharge,
 }: {
   scrollProgress: number;
-  lensDistortion?: number;
   actFourPhase?: ActFourPhase;
   actFourProjectIndex?: number;
   actFourExitProgress?: number;
@@ -404,7 +402,7 @@ export function CinematicCamera({
           foldLookObject.current.lookAt(firstStation.target);
           foldEndQuaternion.current.copy(foldLookObject.current.quaternion);
           foldQuaternion.current.copy(camera.quaternion);
-          foldStartFov.current = camera.fov - lensDistortion * 15;
+          foldStartFov.current = camera.fov;
           foldEndFov.current = 42;
           foldTransitionDuration.current = 0.18;
           arrivalSettleActive.current = true;
@@ -845,7 +843,7 @@ export function CinematicCamera({
         : 1;
       camera.rotateZ(sampleRigNoise(time, 34, 14.4) * 0.015 * shake * (1 - arrivalLevel));
     }
-    camera.fov = currentFov.current + (exitQuaternionActive || isExitHandoffFrame ? 0 : lensDistortion * 15);
+    camera.fov = currentFov.current;
     camera.updateProjectionMatrix();
   });
 

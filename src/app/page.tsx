@@ -6,7 +6,6 @@ import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { start3DPowerUpSequence, PowerUpStage, PowerUpStageValues } from "@/animations/powerUpSequence";
-import { startWormholeSequence, WormholeValues, WormholePhase } from "@/animations/wormholeLaptop";
 import Loader from "@/components/ui/Loader";
 import WelcomeText from "@/components/ui/WelcomeText";
 import CinematicHUD from "@/components/ui/CinematicHUD";
@@ -20,27 +19,6 @@ const Scene = dynamic(() => import("@/components/canvas/Scene"), {
 
 gsap.registerPlugin(ScrollTrigger);
 
-const DEFAULT_WORMHOLE_VALUES: WormholeValues = {
-  gravitationStrength: 0,
-  singularityGlow: 0,
-  floorWarp: 0,
-  riftScale: 0,
-  riftRotation: 0,
-  riftOpacity: 0,
-  laptopEmergence: 0,
-  laptopEmergenceY: -2.0,
-  laptopTiltX: 55,
-  lensDistortion: 0,
-  laptopScale: 0,
-  laptopY: 0,
-  laptopRotationY: -Math.PI / 2 - 0.55,
-  landingImpact: 0,
-  shockwaveRadius: 0,
-  shockwaveOpacity: 0,
-  energyRingOpacity: 0,
-  ambientTransition: 0,
-};
-
 export default function Home() {
   const [loaderComplete, setLoaderComplete] = useState(false);
   const [showWelcomeText, setShowWelcomeText] = useState(false);
@@ -48,17 +26,9 @@ export default function Home() {
   const [powerUpStage, setPowerUpStage] = useState<PowerUpStage>("idle");
   const [powerUpValues, setPowerUpValues] = useState<PowerUpStageValues>({
     sceneOpacity: 0,
-    floorOpacity: 0,
-    floorFlicker: 1,
-    laptopOpacity: 0,
-    globeOpacity: 0,
     starsOpacity: 0,
     cubesOpacity: 0,
-    uiOpacity: 0,
   });
-
-  const [wormholePhase, setWormholePhase] = useState<WormholePhase>("idle");
-  const [wormholeValues, setWormholeValues] = useState<WormholeValues>(DEFAULT_WORMHOLE_VALUES);
 
   const [scrollProgress, setScrollProgress] = useState(0);
   const scrollProgressRef = useRef(0);
@@ -179,25 +149,15 @@ export default function Home() {
     setShowWelcomeText(false);
 
     start3DPowerUpSequence({
-      onStageChange: (stage) => {
-        setPowerUpStage(stage);
-        if (stage === "laptop") {
-          startWormholeSequence({
-            onPhaseChange: (phase) => setWormholePhase(phase),
-            onValuesUpdate: (vals) => setWormholeValues(vals),
-            onComplete: () => {},
-          });
-        }
-      },
+      onStageChange: setPowerUpStage,
       onValuesUpdate: (vals) => setPowerUpValues(vals),
       onComplete: () => {},
     });
   };
 
   const isPowerUpActive = loaderComplete && powerUpStage !== "complete" && powerUpStage !== "idle";
-  const wormholeActive = wormholePhase !== "idle" && wormholePhase !== "complete";
   const storyVisible =
-    powerUpStage === "laptop" ||
+    powerUpStage === "stars" ||
     powerUpStage === "cubes" ||
     powerUpStage === "ui" ||
     powerUpStage === "complete";
@@ -229,9 +189,6 @@ export default function Home() {
               powerUpStage={powerUpStage}
               powerUpValues={powerUpValues}
               isPowerUpActive={isPowerUpActive}
-              wormholeValues={wormholeValues}
-              wormholeActive={wormholeActive}
-              lensDistortion={wormholeValues.lensDistortion}
               actFourPhase={actFour.phase}
               actFourProjectIndex={actFour.projectIndex}
               warpCharge={warpCharge}

@@ -16,7 +16,7 @@ import type { ActFourPhase } from "@/types/actFour";
 import { ACT_FIVE_TIMING } from "@/animations/actFiveChoreography";
 import { ACT_FOUR_WARP_IN_DURATION_MS } from "@/animations/scrollCamera";
 
-type ChapterId = "hero" | "laptop" | "skills" | "projects" | "journey" | "contact";
+type ChapterId = "hero" | "about" | "skills" | "projects" | "journey" | "contact";
 
 const ACT_FOUR_PROJECT_ACCENTS = ["#66dcff", "#b69aff", "#ffc56e", "#68e3ad", "#ff718d"] as const;
 const ACT_THREE_STATION_START = 0.55;
@@ -40,7 +40,7 @@ function TimeSliceProjectMark({ index }: { index: number }) {
 
 const chapters: { id: ChapterId; act: string; label: string; range: [number, number]; holdUntilEnd?: boolean; persistAtEnd?: boolean }[] = [
   { id: "hero", act: "ACT I", label: "Hero", range: [0.0, 0.17] },
-  { id: "laptop", act: "ACT II", label: "About", range: [0.18, 0.54] },
+  { id: "about", act: "ACT II", label: "About", range: [0.18, 0.54] },
   { id: "skills", act: "ACT III", label: "Skills", range: [0.55, 0.825] },
   { id: "projects", act: "ACT IV", label: "Projects", range: [0.825, 0.9] },
   { id: "journey", act: "ACT V", label: "Education", range: [0.89, 0.99], holdUntilEnd: true },
@@ -195,40 +195,8 @@ function HeroChapter({ presence }: { presence: number }) {
           transition: "opacity 560ms ease-out 670ms, transform 560ms cubic-bezier(0.16, 1, 0.3, 1) 670ms",
         }}
       >
-        Scroll to enter the laptop and open the portfolio world.
+        Scroll to explore the story behind the work.
       </p>
-    </Panel>
-  );
-}
-
-function EnterLaptopCue({ scrollProgress }: { scrollProgress: number }) {
-  const presence = chapterPresence(scrollProgress, [0.12, 0.255]);
-  const progress = localProgress(scrollProgress, [0.12, 0.255]);
-  const ring = 54 + progress * 42;
-
-  return (
-    <Panel presence={presence} side="right" className="right-8 bottom-[18vh] w-[min(24rem,calc(100vw-3rem))] md:right-20">
-      <div className="flex items-center gap-5">
-        <div className="relative h-28 w-28 shrink-0">
-          <div
-            className="absolute left-1/2 top-1/2 rounded-full border border-[#ff1744]/65"
-            style={{
-              width: ring,
-              height: ring,
-              transform: "translate(-50%, -50%)",
-              boxShadow: "0 0 34px rgba(255,23,68,0.34)",
-            }}
-          />
-          <div className="absolute left-1/2 top-1/2 h-8 w-8 -translate-x-1/2 -translate-y-1/2 border border-white/40 bg-[#ff1744]/15 shadow-[0_0_22px_rgba(255,23,68,0.65)]" />
-        </div>
-        <div className="border-l border-[#ff1744]/45 pl-5">
-          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-[#ff6b7f]">Hold The Scroll</p>
-          <h2 className="mt-2 text-2xl font-black uppercase leading-none text-white">Enter The Laptop</h2>
-          <p className="mt-3 text-xs leading-6 text-white/58">
-            Act I is the portfolio surface. The screen is the door into the work.
-          </p>
-        </div>
-      </div>
     </Panel>
   );
 }
@@ -250,15 +218,15 @@ function ActTwoAboutWorld({ presence, progress }: { presence: number; progress: 
     >
       <div className="absolute inset-0 bg-[#120002]" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(255,23,68,0.58),rgba(120,0,16,0.72)_38%,rgba(0,0,0,0.96)_82%)]" />
-      <div className="inside-laptop-liquid-field absolute inset-0" />
-      <div className="inside-laptop-data-rain absolute inset-0" />
-      <div className="inside-laptop-circuit-flow absolute inset-0" />
+      <div className="act-two-liquid-field absolute inset-0" />
+      <div className="act-two-data-rain absolute inset-0" />
+      <div className="act-two-circuit-flow absolute inset-0" />
       <div className="absolute inset-0 opacity-45 bg-[linear-gradient(90deg,transparent_0%,rgba(255,255,255,0.12)_48%,transparent_54%)]" />
       <div className="absolute left-1/2 top-[44%] h-[78vh] w-px -translate-x-1/2 -translate-y-1/2 bg-white/35 shadow-[0_0_80px_rgba(255,255,255,0.72)]" />
-      <div className="absolute left-1/2 top-[44%] h-[28rem] w-[28rem] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10 opacity-60 shadow-[0_0_80px_rgba(255,23,68,0.35)] inside-laptop-core-pulse" />
+      <div className="absolute left-1/2 top-[44%] h-[28rem] w-[28rem] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/10 opacity-60 shadow-[0_0_80px_rgba(255,23,68,0.35)] act-two-core-pulse" />
 
       <div className="absolute left-6 top-[11vh] max-w-[34rem] md:left-16">
-        <Kicker act="ACT II" label="Inside The Laptop" />
+        <Kicker act="ACT II" label="About Poshan" />
         <h2 className="text-5xl font-black uppercase leading-[0.9] text-white md:text-7xl">About Poshan</h2>
         <p className="mt-5 max-w-xl text-base leading-8 text-white/72">
           {RESUME_SUMMARY}
@@ -1078,8 +1046,7 @@ export default function CinematicJourney({
       )}
       {actFourPhase !== "act4_vault" && <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_48%,transparent_0%,transparent_53%,rgba(0,0,0,0.28)_100%)]" />}
       <HeroChapter presence={states.hero.presence} />
-      <EnterLaptopCue scrollProgress={scrollProgress} />
-      <ActTwoAboutWorld presence={states.laptop.presence} progress={states.laptop.progress} />
+      <ActTwoAboutWorld presence={states.about.presence} progress={states.about.progress} />
       <SkillsChapter
         presence={skillsPresence}
         exitProgress={actThreeExitProgress}

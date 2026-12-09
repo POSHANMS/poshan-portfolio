@@ -30,6 +30,10 @@ const DEFAULT_THRESHOLD = 0.40;
 const HOLOGRAM_STRENGTH = 0.55;
 const HOLOGRAM_RADIUS = 0.45;
 const HOLOGRAM_THRESHOLD = 0.35;
+const ACT_ONE_HOLOGRAM_THRESHOLD = 0.85;
+const ACT_ONE_HOLOGRAM_STRENGTH = 0.42;
+const ACT_ONE_LUMINANCE_SMOOTHING = 0.025;
+const ACT_ONE_END_PROGRESS = 0.235;
 
 const COSMIC_STRENGTH = 0.52;
 const COSMIC_RADIUS = 0.38;
@@ -179,9 +183,32 @@ export default function PostProcessing({ hologramActive, cosmicActive, reactorAc
     }
 
     if (bloomPassRef.current) {
-      const targetStrength = cosmicActive ? COSMIC_STRENGTH : reactorActive || actFourActive ? REACTOR_STRENGTH : hologramActive ? HOLOGRAM_STRENGTH : DEFAULT_STRENGTH;
+      const isActOneHologram = Boolean(
+        hologramActive && scrollProgress < ACT_ONE_END_PROGRESS && !cosmicActive && !reactorActive && !actFourActive,
+      );
+      const targetStrength = cosmicActive
+        ? COSMIC_STRENGTH
+        : reactorActive || actFourActive
+          ? REACTOR_STRENGTH
+          : hologramActive
+            ? isActOneHologram ? ACT_ONE_HOLOGRAM_STRENGTH : HOLOGRAM_STRENGTH
+            : DEFAULT_STRENGTH;
       const targetRadius = cosmicActive ? COSMIC_RADIUS : reactorActive || actFourActive ? REACTOR_RADIUS : hologramActive ? HOLOGRAM_RADIUS : DEFAULT_RADIUS;
-      const targetThreshold = cosmicActive ? COSMIC_THRESHOLD : reactorActive || actFourActive ? REACTOR_THRESHOLD : hologramActive ? HOLOGRAM_THRESHOLD : DEFAULT_THRESHOLD;
+      const targetThreshold = cosmicActive
+        ? COSMIC_THRESHOLD
+        : reactorActive || actFourActive
+          ? REACTOR_THRESHOLD
+          : hologramActive
+            ? isActOneHologram ? ACT_ONE_HOLOGRAM_THRESHOLD : HOLOGRAM_THRESHOLD
+            : DEFAULT_THRESHOLD;
+
+      // UnrealBloomPass exposes smoothWidth as its high-pass luminance transition width.
+      const highPassUniforms = bloomPassRef.current.highPassUniforms as { smoothWidth: { value: number } };
+      highPassUniforms.smoothWidth.value = THREE.MathUtils.lerp(
+        highPassUniforms.smoothWidth.value,
+        isActOneHologram ? ACT_ONE_LUMINANCE_SMOOTHING : 0.01,
+        LERP_FACTOR,
+      );
 
       bloomStrength.current = THREE.MathUtils.lerp(
         bloomStrength.current,

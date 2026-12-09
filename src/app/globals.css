@@ -651,20 +651,6 @@ body {
 .tech-badge-4 { background: rgba(0, 212, 255, 0.42); }
 .tech-badge-5 { background: rgba(255, 255, 255, 0.12); }
 
-.laptop-code-card {
-  width: 100%;
-  max-width: 31rem;
-  transform: perspective(1100px) rotateX(6deg) rotateY(-18deg) rotateZ(0.8deg);
-  border: 1px solid rgba(255, 23, 68, 0.24);
-  border-radius: 18px;
-  background:
-    linear-gradient(135deg, rgba(5, 5, 8, 0.88), rgba(0, 0, 0, 0.95)),
-    radial-gradient(circle at 78% 28%, rgba(255, 23, 68, 0.16), transparent 34%);
-  padding: 1.5rem 1.75rem;
-  box-shadow: 0 0 62px rgba(255, 23, 68, 0.18), 0 0 80px rgba(128, 0, 16, 0.12), inset 0 0 44px rgba(255, 23, 68, 0.06);
-  backdrop-filter: blur(6px) saturate(135%);
-}
-
 .music-art {
   display: flex;
   height: 7.2rem;
@@ -764,7 +750,7 @@ body {
   }
 }
 
-.inside-laptop-liquid-field {
+.act-two-liquid-field {
   opacity: 0.78;
   mix-blend-mode: screen;
   background:
@@ -773,11 +759,11 @@ body {
     repeating-radial-gradient(ellipse at 52% 45%, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 18px),
     linear-gradient(115deg, transparent 0%, rgba(255, 23, 68, 0.18) 46%, transparent 68%);
   background-size: 120% 120%, 130% 130%, 100% 100%, 180% 180%;
-  animation: inside-liquid-drift 13s ease-in-out infinite alternate;
+  animation: act-two-liquid-drift 13s ease-in-out infinite alternate;
   filter: blur(0.2px);
 }
 
-.inside-laptop-data-rain {
+.act-two-data-rain {
   opacity: 0.34;
   mix-blend-mode: screen;
   background:
@@ -785,10 +771,10 @@ body {
     repeating-linear-gradient(90deg, rgba(255, 23, 68, 0.12) 0 1px, transparent 1px 88px);
   background-size: 100% 96px, 120px 100%;
   mask-image: radial-gradient(circle at 50% 44%, black 0 45%, transparent 78%);
-  animation: inside-data-fall 4.8s linear infinite;
+  animation: act-two-data-fall 4.8s linear infinite;
 }
 
-.inside-laptop-circuit-flow {
+.act-two-circuit-flow {
   opacity: 0.32;
   mix-blend-mode: screen;
   background:
@@ -797,11 +783,11 @@ body {
     radial-gradient(circle at 30% 72%, rgba(255, 255, 255, 0.22) 0 2px, transparent 3px),
     radial-gradient(circle at 68% 25%, rgba(255, 23, 68, 0.34) 0 2px, transparent 3px);
   background-size: 420px 260px, 360px 240px, 180px 180px, 220px 220px;
-  animation: inside-circuit-drift 9s linear infinite;
+  animation: act-two-circuit-drift 9s linear infinite;
 }
 
-.inside-laptop-core-pulse {
-  animation: inside-core-pulse 3.6s ease-in-out infinite;
+.act-two-core-pulse {
+  animation: act-two-core-pulse 3.6s ease-in-out infinite;
 }
 
 .act-three-heading {
@@ -1080,7 +1066,7 @@ body {
   box-shadow: 0 0 8px var(--module-accent);
 }
 
-@keyframes inside-liquid-drift {
+@keyframes act-two-liquid-drift {
   0% {
     background-position: 0% 0%, 100% 20%, 50% 50%, 0% 40%;
     transform: scale(1);
@@ -1091,7 +1077,7 @@ body {
   }
 }
 
-@keyframes inside-data-fall {
+@keyframes act-two-data-fall {
   from {
     background-position: 0 0, 0 0;
   }
@@ -1100,7 +1086,7 @@ body {
   }
 }
 
-@keyframes inside-circuit-drift {
+@keyframes act-two-circuit-drift {
   from {
     background-position: 0 0, 0 0, 0 0, 0 0;
   }
@@ -1109,7 +1095,7 @@ body {
   }
 }
 
-@keyframes inside-core-pulse {
+@keyframes act-two-core-pulse {
   0%, 100% {
     transform: translate(-50%, -50%) scale(0.92);
     opacity: 0.22;

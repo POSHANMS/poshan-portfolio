@@ -83,7 +83,7 @@ function CornerBracket({ position }: { position: "tl" | "tr" | "bl" | "br" }) {
 
 const sceneLabels = [
   { progress: 0, act: "ACT I", label: "HERO" },
-  { progress: 0.22, act: "ACT II", label: "INSIDE THE LAPTOP" },
+  { progress: 0.22, act: "ACT II", label: "ABOUT POSHAN" },
   { progress: 0.66, act: "ACT III", label: "SKILL CONSTELLATION" },
   { progress: 0.86, act: "ACT IV", label: "PROJECTS" },
   { progress: 0.94, act: "ACT V", label: "EDUCATION PRACTICE" },
