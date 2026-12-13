@@ -35,7 +35,10 @@ const BASE_PLANET_POSITION = new THREE.Vector3()
 const PORTRAIT_PLANET_POSITION = new THREE.Vector3()
   .copy(BASE_CAMERA_POSITION)
   .addScaledVector(BASE_CAMERA_FORWARD, FOCUS_DISTANCE);
-const SUN_DIRECTION = new THREE.Vector3(-0.75, -0.16, -0.64).normalize();
+// Keep the key light behind-left, slightly above the annulus frame. Its
+// anti-light projection carries the planetary shadow down across the right arm.
+const SUN_DIRECTION = RING_MAJOR_AXIS.clone().multiplyScalar(-0.77)
+  .addScaledVector(RING_MINOR_AXIS, 0.73).normalize();
 const TEXTURE_WIDTH = 2048;
 const TEXTURE_HEIGHT = 512;
 
@@ -102,9 +105,9 @@ const RING_FRAGMENT_SHADER = /* glsl */ `
 
     vec3 burgundy = vec3(0.105, 0.012, 0.026);
     vec3 roseOchre = vec3(0.34, 0.105, 0.092);
-    vec3 champagne = vec3(0.54, 0.42, 0.29);
-    vec3 paleGold = vec3(0.82, 0.69, 0.50);
-    vec3 bronze = vec3(0.31, 0.25, 0.19);
+    vec3 champagne = vec3(0.56, 0.38, 0.22);
+    vec3 paleGold = vec3(0.86, 0.68, 0.42);
+    vec3 bronze = vec3(0.31, 0.22, 0.13);
     vec3 ringAlbedo = mix(burgundy, roseOchre, smoothstep(0.10, 0.42, crimsonGoldMix));
     ringAlbedo = mix(ringAlbedo, champagne, smoothstep(0.30, 0.66, crimsonGoldMix));
     ringAlbedo = mix(ringAlbedo, paleGold, smoothstep(0.68, 0.92, crimsonGoldMix));
@@ -120,12 +123,13 @@ const RING_FRAGMENT_SHADER = /* glsl */ `
     float alongSunRay = dot(fromPlanet, sunDirection);
     float impactSquared = max(dot(fromPlanet, fromPlanet) - alongSunRay * alongSunRay, 0.0);
     float impact = sqrt(impactSquared);
-    float penumbra = max(fwidth(impact) * 2.0, 0.025);
-    float blocked = step(alongSunRay, 0.0)
+    float penumbra = max(fwidth(impact) * 2.0, 0.045);
+    float finiteLightEdge = 1.0 - smoothstep(-0.055, 0.055, alongSunRay);
+    float blocked = finiteLightEdge
       * (1.0 - smoothstep(uPlanetRadius - penumbra, uPlanetRadius + penumbra, impact));
-    // Dense dust behind the planet receives only a faint warm bounce; the
+    // Dense dust behind the planet receives a faint warm bounce; the
     // transmission term below keeps sparse grains and background stars legible.
-    float illumination = mix(1.0, 0.035, blocked);
+    float illumination = mix(1.0, 0.085, blocked);
 
     float opticalAlpha = 1.0 - exp(-tau * 1.45);
     float outerPowder = 1.0 - smoothstep(0.90, 1.0, radial);
@@ -137,10 +141,10 @@ const RING_FRAGMENT_SHADER = /* glsl */ `
     float ivoryFilament = smoothstep(0.60, 0.86, crimsonGoldMix)
       * smoothstep(0.56, 0.84, scatterMod)
       * (1.0 - smoothstep(0.84, 0.96, radial));
-    color = mix(color, vec3(0.90, 0.78, 0.60), ivoryFilament * 0.56);
+    color = mix(color, vec3(0.95, 0.79, 0.55), ivoryFilament * 0.56);
     color *= 0.72 + grain * 0.28;
     color = min(color, vec3(0.90));
-    float shadowTransmission = mix(1.0, 0.24, blocked);
+    float shadowTransmission = mix(1.0, 0.43, blocked);
     float alpha = opticalAlpha * shadowTransmission * uOpacity;
     if (alpha < 0.003) discard;
 
