@@ -38,16 +38,20 @@ function TimeSliceProjectMark({ index }: { index: number }) {
   );
 }
 
-const chapters: { id: ChapterId; act: string; label: string; range: [number, number]; holdUntilEnd?: boolean; persistAtEnd?: boolean }[] = [
-  { id: "hero", act: "ACT I", label: "Hero", range: [0.0, 0.17] },
-  { id: "about", act: "ACT II", label: "About", range: [0.18, 0.54] },
-  { id: "skills", act: "ACT III", label: "Skills", range: [0.55, 0.825] },
-  { id: "projects", act: "ACT IV", label: "Projects", range: [0.825, 0.9] },
-  { id: "journey", act: "ACT V", label: "Education", range: [0.89, 0.99], holdUntilEnd: true },
+const chapters: { id: ChapterId; act: string; label: string; range: [number, number]; navigationProgress: number; holdUntilEnd?: boolean; persistAtEnd?: boolean }[] = [
+  { id: "hero", act: "ACT I", label: "Origin", range: [0.0, 0.17], navigationProgress: 0 },
+  { id: "about", act: "ACT II", label: "About", range: [0.18, 0.54], navigationProgress: 0.36 },
+  { id: "skills", act: "ACT III", label: "Skills", range: [0.55, 0.825], navigationProgress: 0.66 },
+  { id: "projects", act: "ACT IV", label: "Projects", range: [0.825, 0.9], navigationProgress: 0.86 },
+  { id: "journey", act: "ACT V", label: "Education", range: [0.89, 0.99], navigationProgress: 0.93, holdUntilEnd: true },
   // Let the galaxy finish its camera-led reveal before Contact arrives, keeping
   // the form from covering the opening shot of the nebula.
-  { id: "contact", act: "ACT VI", label: "Contact", range: [ACT_FIVE_TIMING.contactRevealStart, 1.0], persistAtEnd: true },
+  { id: "contact", act: "ACT VI", label: "Contact", range: [ACT_FIVE_TIMING.contactRevealStart, 1.0], navigationProgress: 0.997, persistAtEnd: true },
 ];
+
+function navigateToAct(progress: number) {
+  window.dispatchEvent(new CustomEvent("portfolio-act-navigate", { detail: { progress } }));
+}
 
 function clamp(value: number, min = 0, max = 1) {
   return Math.max(min, Math.min(max, value));
@@ -132,72 +136,79 @@ function Kicker({ act, label, className = "mb-4" }: { act: string; label: string
 }
 
 function HeroChapter({ presence }: { presence: number }) {
-  const [entered, setEntered] = useState(false);
-  const [typedTitle, setTypedTitle] = useState("");
-  const fullTitle = "FULL STACK DEVELOPER | AI DEVELOPER";
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setEntered(true));
-    let index = 0;
-    const interval = setInterval(() => {
-      index++;
-      setTypedTitle(fullTitle.slice(0, index));
-      if (index >= fullTitle.length) {
-        clearInterval(interval);
-      }
-    }, 45);
-    return () => {
-      cancelAnimationFrame(frame);
-      clearInterval(interval);
-    };
-  }, []);
+  const visible = presence > 0.01;
 
   return (
-    <Panel presence={presence} side="left" className="left-6 top-[14vh] w-[min(38rem,calc(100vw-3rem))] md:left-16">
+    <>
       <div
-        style={{
-          opacity: entered ? 1 : 0,
-          transform: `translate3d(${entered ? 0 : -26}px, 0, 0)`,
-          transition: "opacity 700ms cubic-bezier(0.16, 1, 0.3, 1), transform 700ms cubic-bezier(0.16, 1, 0.3, 1)",
-        }}
+        aria-hidden={!visible}
+        className="pointer-events-none absolute left-[clamp(22px,3.8vw,76px)] top-[clamp(26px,4.3vh,54px)] font-mono text-[11px] uppercase tracking-[0.24em] text-[#d2c9bb]/75 sm:text-xs"
+        inert={!visible}
+        style={{ opacity: presence, transition: "opacity 180ms linear" }}
       >
-        <Kicker act="ACT I" label="Hero Landing" />
+        <span className="text-[#e7c6a5]">ACT I</span><span className="mx-3 text-white/38">{"//"}</span><span>ORIGIN</span>
       </div>
-      <h1 className="max-w-xl overflow-hidden text-5xl font-black uppercase leading-[0.94] tracking-tight text-white drop-shadow-[0_0_24px_rgba(255,23,68,0.25)] md:text-7xl">
+
+      <div
+        aria-hidden={!visible}
+        className="pointer-events-none absolute left-1/2 top-[49%] flex w-full -translate-x-1/2 -translate-y-1/2 flex-col items-center px-12 text-center"
+        inert={!visible}
+        style={{
+          opacity: presence,
+          transform: `translate3d(-50%, calc(-50% - ${(1 - presence) * 17}px), 0) scale(${0.975 + presence * 0.025})`,
+          transition: "opacity 180ms linear, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+      >
+        <h1 className="m-0 flex w-full justify-center">
+          <svg
+            aria-labelledby="act-one-wordmark-title act-one-wordmark-description"
+            className="h-auto w-[clamp(300px,55vw,1180px)] max-[640px]:w-[70vw]"
+            fill="none"
+            role="img"
+            viewBox="0 0 1410 150"
+            xmlns="http://www.w3.org/2000/svg"
+            style={{ filter: "drop-shadow(0 0 18px rgba(235, 205, 160, 0.24)) drop-shadow(0 4px 12px rgba(0, 0, 0, 0.65))" }}
+          >
+            <title id="act-one-wordmark-title">POSHAN M S</title>
+            <desc id="act-one-wordmark-description">A thin, architectural champagne-ivory wordmark with a crossbar-less A.</desc>
+            <defs>
+              <linearGradient id="act-one-champagne" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+                <stop offset="0" stopColor="#FFF5E4" />
+                <stop offset="0.56" stopColor="#EAD1AA" />
+                <stop offset="1" stopColor="#CFA97A" />
+              </linearGradient>
+            </defs>
+            <g stroke="url(#act-one-champagne)" strokeLinecap="square" strokeLinejoin="round" strokeWidth="2.6" vectorEffect="non-scaling-stroke">
+              <path d="M28 134V18H77C112 18 112 76 77 76H28" />
+              <path d="M153 76C153 37 177 16 214 16C251 16 275 37 275 76C275 115 251 136 214 136C177 136 153 115 153 76Z" />
+              <path d="M424 31C409 20 394 16 375 16C350 16 333 29 333 47C333 65 350 72 375 77C402 82 422 89 422 106C422 125 402 136 376 136C356 136 339 130 326 119" />
+              <path d="M483 18V134M607 18V134M483 75H607" />
+              <path d="M674 134L734 18L795 134M752 53L795 134" />
+              <path d="M838 134V18L970 134V18" />
+              <path d="M1046 134V18L1128 87L1210 18V134" />
+              <path d="M1366 31C1351 20 1336 16 1317 16C1292 16 1275 29 1275 47C1275 65 1292 72 1317 77C1344 82 1364 89 1364 106C1364 125 1344 136 1318 136C1298 136 1281 130 1268 119" />
+            </g>
+          </svg>
+        </h1>
+        <p className="mt-[clamp(14px,1.9vh,24px)] max-w-[86vw] text-balance font-sans text-[clamp(9px,1.05vw,15px)] font-light uppercase leading-[1.8] tracking-[0.28em] text-[#e2dace]/85 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)] max-[640px]:tracking-[0.11em]">
+          FULL STACK ENGINEER · AI AGENT DEVELOPER
+        </p>
+      </div>
+
+      <div
+        aria-hidden={!visible}
+        className="pointer-events-none absolute bottom-[clamp(22px,4vh,38px)] left-1/2 -translate-x-1/2"
+        inert={!visible}
+        style={{ opacity: presence, transition: "opacity 180ms linear" }}
+      >
         <span
-          className="block"
-          style={{
-            opacity: entered ? 1 : 0,
-            transform: `translate3d(${entered ? 0 : -70}px, 0, 0) skewX(${entered ? 0 : -8}deg)`,
-            filter: `blur(${entered ? 0 : 8}px)`,
-            transition: "opacity 760ms cubic-bezier(0.16, 1, 0.3, 1) 90ms, transform 760ms cubic-bezier(0.16, 1, 0.3, 1) 90ms, filter 760ms cubic-bezier(0.16, 1, 0.3, 1) 90ms",
-          }}
+          className="whitespace-nowrap px-4 py-2 font-mono text-[10px] uppercase tracking-[0.34em] text-[#dad4cc]/65 sm:text-[11px]"
+          style={{ animation: "act-one-scroll-breathe 5.2s ease-in-out infinite" }}
         >
-          POSHAN <span className="text-[#ffe9ed]">MS</span>
+          SCROLL TO ENTER
         </span>
-      </h1>
-      <p
-        className="mt-4 flex items-center font-mono text-xs uppercase tracking-[0.16em] text-[#ff6b7f]"
-        style={{
-          opacity: entered ? 1 : 0,
-          transform: `translateY(${entered ? 0 : 14}px)`,
-          transition: "opacity 560ms ease-out 530ms, transform 560ms cubic-bezier(0.16, 1, 0.3, 1) 530ms",
-        }}
-      >
-        <span>{typedTitle}</span>
-        <span className="ml-1 inline-block h-3.5 w-1.5 animate-pulse bg-[#ff1744]" />
-      </p>
-      <p
-        className="mt-5 max-w-sm font-mono text-sm uppercase leading-7 tracking-[0.16em] text-white/62"
-        style={{
-          opacity: entered ? 1 : 0,
-          transform: `translateY(${entered ? 0 : 14}px)`,
-          transition: "opacity 560ms ease-out 670ms, transform 560ms cubic-bezier(0.16, 1, 0.3, 1) 670ms",
-        }}
-      >
-        Scroll to explore the story behind the work.
-      </p>
-    </Panel>
+      </div>
+    </>
   );
 }
 
@@ -1009,6 +1020,7 @@ export default function CinematicJourney({
     },
     [scrollProgress],
   );
+  const actOnePresence = 1 - smoothstep(0.08, 0.17, scrollProgress);
 
   if (!visible) return null;
 
@@ -1045,7 +1057,7 @@ export default function CinematicJourney({
         <div aria-hidden="true" className="act-four-emergence-overlay pointer-events-none absolute inset-0 z-[100]" style={{ opacity: entryBloomOpacity }} />
       )}
       {actFourPhase !== "act4_vault" && <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_48%,transparent_0%,transparent_53%,rgba(0,0,0,0.28)_100%)]" />}
-      <HeroChapter presence={states.hero.presence} />
+      <HeroChapter presence={actOnePresence} />
       <ActTwoAboutWorld presence={states.about.presence} progress={states.about.progress} />
       <SkillsChapter
         presence={skillsPresence}
@@ -1071,20 +1083,49 @@ export default function CinematicJourney({
       />
       <ContactChapter presence={actFourInterior || actFourReturning ? 0 : states.contact.presence} progress={states.contact.progress} />
 
-      <div className="absolute right-8 top-24 hidden flex-col items-end gap-2 font-mono text-[9px] uppercase tracking-[0.26em] text-white/30 md:flex">
-        {chapters.map((chapter) => {
-          const active = chapterPresence(scrollProgress, chapter.range, chapter.holdUntilEnd, chapter.persistAtEnd);
-          const opacity = chapter.id === "journey" && actFourReturning
-            ? smoothstep(0.78, 1, actFourExitProgress)
-            : 0.24 + active * 0.76;
-          return (
-            <div key={chapter.id} className="flex items-center gap-2" style={{ opacity }}>
-              <span>{chapter.label}</span>
-              <span className="h-px w-8 bg-[#ff1744]/50" style={{ transform: `scaleX(${0.2 + active * 0.8})`, transformOrigin: "right" }} />
-            </div>
-          );
-        })}
-      </div>
+      {scrollProgress < 0.18 ? (
+        <nav
+          aria-label="Portfolio acts"
+          aria-hidden={actOnePresence <= 0.01}
+          className="pointer-events-auto absolute right-[clamp(10px,1.8vw,36px)] top-1/2 flex -translate-y-1/2 flex-col items-center gap-1"
+          inert={actOnePresence <= 0.01}
+          style={{ opacity: actOnePresence, pointerEvents: actOnePresence > 0.01 ? "auto" : "none", transition: "opacity 180ms linear" }}
+        >
+          {chapters.map((chapter, index) => {
+            const active = chapter.id === activeChapter;
+            return (
+              <button
+                key={chapter.id}
+                aria-label={`Go to ${chapter.act}: ${chapter.label}`}
+                aria-current={active ? "location" : undefined}
+                className="group flex min-h-10 min-w-10 flex-col items-center justify-center gap-1 rounded-sm px-2 font-mono text-[12px] tabular-nums text-[#d2cec8]/40 transition-colors duration-300 hover:text-[#f5efe6]/90 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[#ead1aa] sm:min-h-11 sm:min-w-11"
+                onClick={() => navigateToAct(chapter.navigationProgress)}
+                tabIndex={actOnePresence > 0.01 ? 0 : -1}
+                title={`${chapter.act} · ${chapter.label}`}
+                type="button"
+              >
+                <span className={active ? "text-[#f5efe6]" : ""}>{String(index + 1).padStart(2, "0")}</span>
+                <span aria-hidden="true" className={`h-px w-[14px] bg-[#f5efe6] transition-opacity duration-300 ${active ? "opacity-95" : "opacity-0 group-hover:opacity-50"}`} />
+              </button>
+            );
+          })}
+        </nav>
+      ) : (
+        <div className="absolute right-8 top-24 hidden flex-col items-end gap-2 font-mono text-[9px] uppercase tracking-[0.26em] text-white/30 md:flex">
+          {chapters.map((chapter) => {
+            const active = chapterPresence(scrollProgress, chapter.range, chapter.holdUntilEnd, chapter.persistAtEnd);
+            const opacity = chapter.id === "journey" && actFourReturning
+              ? smoothstep(0.78, 1, actFourExitProgress)
+              : 0.24 + active * 0.76;
+            return (
+              <div key={chapter.id} className="flex items-center gap-2" style={{ opacity }}>
+                <span>{chapter.label}</span>
+                <span className="h-px w-8 bg-[#ff1744]/50" style={{ transform: `scaleX(${0.2 + active * 0.8})`, transformOrigin: "right" }} />
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

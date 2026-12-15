@@ -719,6 +719,11 @@ body {
   }
 }
 
+@keyframes act-one-scroll-breathe {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 0.82; }
+}
+
 @keyframes glass-shimmer {
   0%, 100% {
     background-position: -60% 0, 100% 0, 100% 0;

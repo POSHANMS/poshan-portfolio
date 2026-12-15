@@ -57,10 +57,25 @@ export default function Home() {
         setScrollProgress(nextProgress);
       },
     });
+    const onActNavigate = (event: Event) => {
+      const progress = (event as CustomEvent<{ progress?: number }>).detail?.progress;
+      if (typeof progress !== "number" || !Number.isFinite(progress)) return;
+      const targetProgress = Math.max(0, Math.min(1, progress));
+      const targetY = trigger.start + targetProgress * (trigger.end - trigger.start);
+      if (lenisRef.current) {
+        lenisRef.current.scrollTo(targetY, { duration: 1.25 });
+      } else {
+        window.scrollTo({ top: targetY, behavior: "smooth" });
+      }
+    };
+    window.addEventListener("portfolio-act-navigate", onActNavigate);
     ScrollTrigger.refresh();
     scrollProgressRef.current = trigger.progress;
     setScrollProgress(trigger.progress);
-    return () => trigger.kill();
+    return () => {
+      window.removeEventListener("portfolio-act-navigate", onActNavigate);
+      trigger.kill();
+    };
   }, []);
 
   useEffect(() => {

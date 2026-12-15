@@ -91,6 +91,7 @@ const sceneLabels = [
 ];
 
 export default function CinematicHUD({ visible, scrollProgress = 0 }: { visible: boolean; scrollProgress?: number }) {
+  const isActOne = scrollProgress < 0.18;
   const timecode = useTimecode();
   const [showScrollHint, setShowScrollHint] = useState(false);
   const [scrollHintOpacity, setScrollHintOpacity] = useState(1);
@@ -136,14 +137,16 @@ export default function CinematicHUD({ visible, scrollProgress = 0 }: { visible:
       className="fixed inset-0 pointer-events-none z-20 transition-opacity duration-1000"
       style={{ opacity: visible ? 1 : 0 }}
     >
-      {/* ─── CORNER BRACKETS ─────────────────────────── */}
-      <CornerBracket position="tl" />
-      <CornerBracket position="tr" />
-      <CornerBracket position="bl" />
-      <CornerBracket position="br" />
+      {!isActOne && <>
+        {/* ─── CORNER BRACKETS ─────────────────────────── */}
+        <CornerBracket position="tl" />
+        <CornerBracket position="tr" />
+        <CornerBracket position="bl" />
+        <CornerBracket position="br" />
+      </>}
 
       {/* ─── LEFT TIMECODE SIDEBAR ───────────────────── */}
-      <div
+      {!isActOne && <div
         className="absolute left-7 top-1/2 -translate-y-1/2 flex flex-col items-center gap-4"
         style={{ opacity: 0.55 }}
       >
@@ -174,10 +177,10 @@ export default function CinematicHUD({ visible, scrollProgress = 0 }: { visible:
           <line x1="0" y1="6" x2="4" y2="6" stroke="rgba(255,255,255,0.35)" strokeWidth="0.8" />
           <line x1="8" y1="6" x2="12" y2="6" stroke="rgba(255,255,255,0.35)" strokeWidth="0.8" />
         </svg>
-      </div>
+      </div>}
 
       {/* ─── BOTTOM CENTER: FIRST-ENTRY SCROLL HINT ─── */}
-      {showScrollHint && !hasScrolled && scrollProgress < 0.08 && (
+      {!isActOne && showScrollHint && !hasScrolled && scrollProgress < 0.08 && (
         <div className="absolute bottom-6 left-1/2 flex -translate-x-1/2 flex-col items-center gap-2 transition-all duration-700" style={{ opacity: scrollHintOpacity }}>
           <span className="font-mono text-[9px] uppercase tracking-[0.5em] text-white/35 select-none">
             DRAG · SCROLL TO EXPLORE
@@ -201,7 +204,7 @@ export default function CinematicHUD({ visible, scrollProgress = 0 }: { visible:
       )}
 
       {/* ─── BOTTOM RIGHT: REC STATUS ─────────────────── */}
-      <div
+      {!isActOne && <div
         className="absolute bottom-8 right-8 flex items-center gap-2"
         style={{ opacity: 0.6 }}
       >
@@ -216,10 +219,10 @@ export default function CinematicHUD({ visible, scrollProgress = 0 }: { visible:
         <span className="font-mono text-[8px] uppercase tracking-[0.3em] text-white/40 select-none">
           REC
         </span>
-      </div>
+      </div>}
 
       {/* ─── TOP RIGHT: SCENE LABEL ───────────────────── */}
-      <div
+      {!isActOne && <div
         className="absolute right-8 flex flex-col items-end gap-0.5"
         style={{ top: 80, opacity: 0.45 }}
       >
@@ -229,7 +232,7 @@ export default function CinematicHUD({ visible, scrollProgress = 0 }: { visible:
         <span className="font-mono text-[7px] text-white/20 select-none">
           {activeScene.label}
         </span>
-      </div>
+      </div>}
     </div>
   );
 }
