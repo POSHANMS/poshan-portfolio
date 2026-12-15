@@ -142,7 +142,7 @@ function HeroChapter({ presence }: { presence: number }) {
     <>
       <div
         aria-hidden={!visible}
-        className="pointer-events-none absolute left-[clamp(22px,3.8vw,76px)] top-[clamp(26px,4.3vh,54px)] font-mono text-[11px] uppercase tracking-[0.24em] text-[#d2c9bb]/75 sm:text-xs"
+        className="act-one-kicker pointer-events-none absolute"
         inert={!visible}
         style={{ opacity: presence, transition: "opacity 180ms linear" }}
       >
@@ -151,7 +151,7 @@ function HeroChapter({ presence }: { presence: number }) {
 
       <div
         aria-hidden={!visible}
-        className="pointer-events-none absolute left-1/2 top-[49%] flex w-full -translate-x-1/2 -translate-y-1/2 flex-col items-center px-12 text-center"
+        className="act-one-title-lockup pointer-events-none absolute left-1/2 top-[49%] flex w-full -translate-x-1/2 -translate-y-1/2 flex-col items-center px-3 text-center sm:px-6"
         inert={!visible}
         style={{
           opacity: presence,
@@ -159,52 +159,39 @@ function HeroChapter({ presence }: { presence: number }) {
           transition: "opacity 180ms linear, transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
         }}
       >
-        <h1 className="m-0 flex w-full justify-center">
+        <h1 aria-label="POSHAN MS" className="act-one-wordmark m-0">
+          <span aria-hidden="true" className="act-one-wordmark-text act-one-wordmark-first">POSH</span>
           <svg
-            aria-labelledby="act-one-wordmark-title act-one-wordmark-description"
-            className="h-auto w-[clamp(300px,55vw,1180px)] max-[640px]:w-[70vw]"
-            fill="none"
-            role="img"
-            viewBox="0 0 1410 150"
+            aria-hidden="true"
+            className="act-one-dune-a"
+            viewBox="0 0 80 100"
             xmlns="http://www.w3.org/2000/svg"
-            style={{ filter: "drop-shadow(0 0 18px rgba(235, 205, 160, 0.24)) drop-shadow(0 4px 12px rgba(0, 0, 0, 0.65))" }}
           >
-            <title id="act-one-wordmark-title">POSHAN M S</title>
-            <desc id="act-one-wordmark-description">A thin, architectural champagne-ivory wordmark with a crossbar-less A.</desc>
             <defs>
-              <linearGradient id="act-one-champagne" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
-                <stop offset="0" stopColor="#FFF5E4" />
-                <stop offset="0.56" stopColor="#EAD1AA" />
-                <stop offset="1" stopColor="#CFA97A" />
+              <linearGradient id="act-one-champagne" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FFF9EE" />
+                <stop offset="52%" stopColor="#F2E2C4" />
+                <stop offset="100%" stopColor="#D4B284" />
               </linearGradient>
             </defs>
-            <g stroke="url(#act-one-champagne)" strokeLinecap="square" strokeLinejoin="round" strokeWidth="2.6" vectorEffect="non-scaling-stroke">
-              <path d="M28 134V18H77C112 18 112 76 77 76H28" />
-              <path d="M153 76C153 37 177 16 214 16C251 16 275 37 275 76C275 115 251 136 214 136C177 136 153 115 153 76Z" />
-              <path d="M424 31C409 20 394 16 375 16C350 16 333 29 333 47C333 65 350 72 375 77C402 82 422 89 422 106C422 125 402 136 376 136C356 136 339 130 326 119" />
-              <path d="M483 18V134M607 18V134M483 75H607" />
-              <path d="M674 134L734 18L795 134M752 53L795 134" />
-              <path d="M838 134V18L970 134V18" />
-              <path d="M1046 134V18L1128 87L1210 18V134" />
-              <path d="M1366 31C1351 20 1336 16 1317 16C1292 16 1275 29 1275 47C1275 65 1292 72 1317 77C1344 82 1364 89 1364 106C1364 125 1344 136 1318 136C1298 136 1281 130 1268 119" />
-            </g>
+            <path d="M35 1H43L17 100H7L35 1Z" fill="url(#act-one-champagne)" />
+            <path fill="url(#act-one-champagne)" fillRule="evenodd" d="M36 0H46L75 100H64L36 0ZM46.8 30H50L67 90H63.8L46.8 30Z" />
           </svg>
+          <span aria-hidden="true" className="act-one-wordmark-text act-one-wordmark-last">N</span>
+          <span aria-hidden="true" className="act-one-wordmark-text act-one-wordmark-initials">M S</span>
         </h1>
-        <p className="mt-[clamp(14px,1.9vh,24px)] max-w-[86vw] text-balance font-sans text-[clamp(9px,1.05vw,15px)] font-light uppercase leading-[1.8] tracking-[0.28em] text-[#e2dace]/85 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)] max-[640px]:tracking-[0.11em]">
+        <p className="act-one-subtitle mt-[clamp(14px,2vh,24px)] max-w-[86vw] text-balance uppercase">
           FULL STACK ENGINEER · AI AGENT DEVELOPER
         </p>
       </div>
 
       <div
         aria-hidden={!visible}
-        className="pointer-events-none absolute bottom-[clamp(22px,4vh,38px)] left-1/2 -translate-x-1/2"
+        className="act-one-scroll-cue pointer-events-none absolute bottom-7 left-1/2 -translate-x-1/2"
         inert={!visible}
         style={{ opacity: presence, transition: "opacity 180ms linear" }}
       >
-        <span
-          className="whitespace-nowrap px-4 py-2 font-mono text-[10px] uppercase tracking-[0.34em] text-[#dad4cc]/65 sm:text-[11px]"
-          style={{ animation: "act-one-scroll-breathe 5.2s ease-in-out infinite" }}
-        >
+        <span className="whitespace-nowrap px-4 py-2">
           SCROLL TO ENTER
         </span>
       </div>
@@ -1087,7 +1074,7 @@ export default function CinematicJourney({
         <nav
           aria-label="Portfolio acts"
           aria-hidden={actOnePresence <= 0.01}
-          className="pointer-events-auto absolute right-[clamp(10px,1.8vw,36px)] top-1/2 flex -translate-y-1/2 flex-col items-center gap-1"
+          className="act-one-chapter-rail pointer-events-auto absolute right-[clamp(12px,1.67vw,32px)] top-1/2 flex -translate-y-1/2 flex-col items-center gap-2"
           inert={actOnePresence <= 0.01}
           style={{ opacity: actOnePresence, pointerEvents: actOnePresence > 0.01 ? "auto" : "none", transition: "opacity 180ms linear" }}
         >
@@ -1098,14 +1085,14 @@ export default function CinematicJourney({
                 key={chapter.id}
                 aria-label={`Go to ${chapter.act}: ${chapter.label}`}
                 aria-current={active ? "location" : undefined}
-                className="group flex min-h-10 min-w-10 flex-col items-center justify-center gap-1 rounded-sm px-2 font-mono text-[12px] tabular-nums text-[#d2cec8]/40 transition-colors duration-300 hover:text-[#f5efe6]/90 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[#ead1aa] sm:min-h-11 sm:min-w-11"
+                className={`act-one-chapter-button group flex min-h-8 min-w-10 flex-col items-center justify-center gap-0.5 rounded-sm px-2 font-mono text-[12px] tabular-nums transition-colors duration-300 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[#ead1aa] ${active ? "act-one-chapter-active" : ""}`}
                 onClick={() => navigateToAct(chapter.navigationProgress)}
                 tabIndex={actOnePresence > 0.01 ? 0 : -1}
                 title={`${chapter.act} · ${chapter.label}`}
                 type="button"
               >
                 <span className={active ? "text-[#f5efe6]" : ""}>{String(index + 1).padStart(2, "0")}</span>
-                <span aria-hidden="true" className={`h-px w-[14px] bg-[#f5efe6] transition-opacity duration-300 ${active ? "opacity-95" : "opacity-0 group-hover:opacity-50"}`} />
+                <span aria-hidden="true" className={`h-px w-[14px] bg-[#fff9ee] transition-opacity duration-300 ${active ? "opacity-100" : "opacity-0 group-hover:opacity-50"}`} />
               </button>
             );
           })}

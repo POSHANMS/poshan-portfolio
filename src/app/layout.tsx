@@ -1,8 +1,23 @@
 import type { Metadata } from "next";
+import { Belleza, Jost } from "next/font/google";
 import "./globals.css";
 import Cursor from "@/components/ui/Cursor";
 
 import { AudioProvider } from "@/context/AudioContext";
+
+const actOneDisplay = Belleza({
+  subsets: ["latin"],
+  weight: "400",
+  display: "swap",
+  variable: "--font-act-one-display",
+});
+
+const actOneUtility = Jost({
+  subsets: ["latin"],
+  weight: ["300", "400"],
+  display: "swap",
+  variable: "--font-act-one-ui",
+});
 
 export const metadata: Metadata = {
   title: "Poshan MS - Full Stack Engineer Portfolio",
@@ -24,7 +39,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="scroll-smooth" suppressHydrationWarning>
+    <html lang="en" className={`${actOneDisplay.variable} ${actOneUtility.variable} scroll-smooth`} suppressHydrationWarning>
       <body className="font-sans bg-[#050508] text-[#f0f0f0] antialiased min-h-screen selection:bg-[var(--electric-blue)]/30 selection:text-white" suppressHydrationWarning>
         <AudioProvider>
           <Cursor />

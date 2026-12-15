@@ -720,8 +720,162 @@ body {
 }
 
 @keyframes act-one-scroll-breathe {
-  0%, 100% { opacity: 0.48; }
-  50% { opacity: 0.82; }
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+
+.act-one-kicker {
+  top: 28px;
+  left: clamp(18px, 1.9vw, 36px);
+  color: rgba(214, 208, 200, 0.78);
+  font-family: var(--font-jetbrains-mono), "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.2em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.act-one-kicker > span:first-child {
+  color: rgba(232, 196, 155, 0.9);
+}
+
+.act-one-kicker > span:nth-child(2) {
+  color: rgba(214, 208, 200, 0.55);
+}
+
+.act-one-title-lockup {
+  filter: none;
+}
+
+.act-one-wordmark {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  max-width: 100%;
+  color: transparent;
+  font-family: var(--font-act-one-display), "Optima", "Segoe UI", sans-serif;
+  font-size: clamp(36px, 6.2vw, 94px);
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1;
+  filter: drop-shadow(0 0 24px rgba(246, 214, 162, 0.3)) drop-shadow(0 4px 20px rgba(0, 0, 0, 0.82));
+  white-space: nowrap;
+}
+
+.act-one-wordmark-text {
+  background: linear-gradient(180deg, #fff9ee 0%, #f2e2c4 52%, #d4b284 100%);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+.act-one-wordmark-first,
+.act-one-wordmark-last {
+  letter-spacing: 0.15em;
+}
+
+.act-one-dune-a {
+  width: 0.64em;
+  height: 0.78em;
+  flex: 0 0 auto;
+  margin: 0 0.015em;
+  overflow: visible;
+}
+
+.act-one-wordmark-initials {
+  margin-left: clamp(22px, 3.2vw, 48px);
+  letter-spacing: 0.16em;
+}
+
+.act-one-subtitle {
+  color: rgba(236, 228, 216, 0.92);
+  font-family: var(--font-act-one-ui), "Optima", "Segoe UI", sans-serif;
+  font-size: clamp(11px, 1.18vw, 17px);
+  font-weight: 400;
+  letter-spacing: 0.28em;
+  line-height: 1.6;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.92), 0 0 18px rgba(0, 0, 0, 0.65);
+}
+
+.act-one-scroll-cue {
+  color: rgba(222, 216, 208, 0.74);
+  font-family: var(--font-act-one-ui), "Optima", "Segoe UI", sans-serif;
+  font-size: 11px;
+  font-weight: 300;
+  letter-spacing: 0.34em;
+  line-height: 1.4;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9), 0 0 16px rgba(0, 0, 0, 0.55);
+  animation: act-one-scroll-breathe 5.2s ease-in-out infinite;
+}
+
+.act-one-chapter-button {
+  color: rgba(218, 212, 204, 0.42);
+}
+
+.act-one-chapter-button:hover {
+  color: rgba(245, 239, 230, 0.9);
+}
+
+.act-one-chapter-active {
+  color: #fff9ee;
+}
+
+@media (min-width: 641px) {
+  .act-one-wordmark {
+    transform: scaleX(1.32);
+  }
+}
+
+@media (max-width: 640px) {
+  .act-one-kicker {
+    top: 22px;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+  }
+
+  .act-one-wordmark {
+    font-size: clamp(30px, 8.4vw, 36px);
+  }
+
+  .act-one-wordmark-first,
+  .act-one-wordmark-last {
+    letter-spacing: 0.12em;
+  }
+
+  .act-one-wordmark-initials {
+    margin-left: clamp(14px, 5.7vw, 22px);
+    letter-spacing: 0.12em;
+  }
+
+  .act-one-dune-a {
+    width: 0.58em;
+    height: 0.76em;
+  }
+
+  .act-one-subtitle {
+    max-width: 88vw;
+    font-size: 11px;
+    letter-spacing: 0.09em;
+    line-height: 1.55;
+  }
+
+  .act-one-scroll-cue {
+    font-size: 9px;
+    letter-spacing: 0.2em;
+  }
+
+  .act-one-chapter-rail {
+    right: 8px;
+    gap: 5px;
+  }
+
+  .act-one-chapter-button {
+    min-width: 34px;
+    min-height: 28px;
+    font-size: 11px;
+  }
 }
 
 @keyframes glass-shimmer {
