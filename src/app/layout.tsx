@@ -1,20 +1,22 @@
 import type { Metadata } from "next";
-import { Belleza, Jost } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import Cursor from "@/components/ui/Cursor";
 
 import { AudioProvider } from "@/context/AudioContext";
 
-const actOneDisplay = Belleza({
-  subsets: ["latin"],
+const actOneDisplay = localFont({
+  src: "../../public/fonts/Belleza-Regular.ttf",
   weight: "400",
+  style: "normal",
   display: "swap",
   variable: "--font-act-one-display",
 });
 
-const actOneUtility = Jost({
-  subsets: ["latin"],
-  weight: ["300", "400"],
+const actOneUtility = localFont({
+  src: "../../public/fonts/Jost-Variable.ttf",
+  weight: "100 900",
+  style: "normal",
   display: "swap",
   variable: "--font-act-one-ui",
 });

@@ -178,7 +178,7 @@ function HeroChapter({ presence }: { presence: number }) {
             <path fill="url(#act-one-champagne)" fillRule="evenodd" d="M36 0H46L75 100H64L36 0ZM46.8 30H50L67 90H63.8L46.8 30Z" />
           </svg>
           <span aria-hidden="true" className="act-one-wordmark-text act-one-wordmark-last">N</span>
-          <span aria-hidden="true" className="act-one-wordmark-text act-one-wordmark-initials">M S</span>
+          <span aria-hidden="true" className="act-one-wordmark-text act-one-wordmark-initials">MS</span>
         </h1>
         <p className="act-one-subtitle mt-[clamp(14px,2vh,24px)] max-w-[86vw] text-balance uppercase">
           FULL STACK ENGINEER · AI AGENT DEVELOPER
