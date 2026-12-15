@@ -174,8 +174,11 @@ function HeroChapter({ presence }: { presence: number }) {
                 <stop offset="100%" stopColor="#D4B284" />
               </linearGradient>
             </defs>
-            <path d="M35 1H43L17 100H7L35 1Z" fill="url(#act-one-champagne)" />
-            <path fill="url(#act-one-champagne)" fillRule="evenodd" d="M36 0H46L75 100H64L36 0ZM46.8 30H50L67 90H63.8L46.8 30Z" />
+            <path
+              d="M40 0 76 100H63L40 36 17 100H4L40 0ZM40 51 25 92H55L40 51Z"
+              fill="url(#act-one-champagne)"
+              fillRule="evenodd"
+            />
           </svg>
           <span aria-hidden="true" className="act-one-wordmark-text act-one-wordmark-last">N</span>
           <span aria-hidden="true" className="act-one-wordmark-text act-one-wordmark-initials">MS</span>

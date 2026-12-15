@@ -760,7 +760,7 @@ body {
   font-weight: 400;
   letter-spacing: 0;
   line-height: 1;
-  filter: drop-shadow(0 0 26px rgba(248, 218, 170, 0.34)) drop-shadow(0 4px 22px rgba(0, 0, 0, 0.78));
+  filter: drop-shadow(0 0 32px rgba(248, 220, 174, 0.36)) drop-shadow(0 3px 18px rgba(0, 0, 0, 0.74));
   white-space: nowrap;
 }
 
@@ -792,15 +792,15 @@ body {
 .act-one-subtitle {
   color: rgba(242, 235, 224, 0.92);
   font-family: var(--font-act-one-ui), "Optima", "Segoe UI", sans-serif;
-  font-size: clamp(12px, 1.28vw, 18px);
+  font-size: clamp(12px, 1.34vw, 19px);
   font-weight: 400;
-  letter-spacing: 0.32em;
+  letter-spacing: 0.35em;
   line-height: 1.6;
   text-shadow: 0 2px 16px rgba(0, 0, 0, 0.95);
 }
 
 .act-one-scroll-cue {
-  color: rgba(222, 216, 208, 0.74);
+  color: rgba(222, 216, 208, 0.85);
   font-family: var(--font-act-one-ui), "Optima", "Segoe UI", sans-serif;
   font-size: 11px;
   font-weight: 300;
@@ -811,7 +811,7 @@ body {
 }
 
 .act-one-chapter-button {
-  color: rgba(222, 218, 212, 0.48);
+  color: rgba(222, 218, 212, 0.55);
 }
 
 .act-one-chapter-button:hover {
@@ -850,8 +850,8 @@ body {
 
   .act-one-subtitle {
     max-width: 88vw;
-    font-size: 11px;
-    letter-spacing: 0.14em;
+    font-size: 11.3px;
+    letter-spacing: 0.15em;
     line-height: 1.55;
   }
 
