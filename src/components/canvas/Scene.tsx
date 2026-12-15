@@ -198,13 +198,14 @@ export default function Scene({
         <Suspense fallback={null}>
           {/* Warp owns the starfield during transit so the streaks read as speed, not background noise. */}
           <group visible={(showStars || showExitStars) && ((!actFourOwnsScene && !isInsideProjectCore) || showActFourStarfield || showExitStars)}>
-            {!isActFive && !isActSix && !actFourOwnsScene && <NebulaBackground />}
+            {!isActFive && !isActSix && !actFourOwnsScene && scrollProgress >= 0.235 && <NebulaBackground />}
             <StarField
               starsOpacity={showExitStars
                 ? Math.max(starsOpacity, 0.24) * (0.24 + actFiveReveal * 0.76)
                 : starsOpacity * (isActFive || showActFourStarfield ? 1 : 0.24 + exteriorStrength * 0.76)}
               fineStarsOnly={smoothstep(0.5, 0.56, scrollProgress) * (1 - smoothstep(0.84, 0.88, scrollProgress))}
               actOneFineStarsOnly={1 - smoothstep(0.18, 0.235, scrollProgress)}
+              actOneProgress={scrollProgress}
               showHeroStars={!isActFive && !isActSix && !actFourOwnsScene}
               cardContrast={cardContrast}
               // Keep the shared starfield filling the camera view through the

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { ACT_FOUR_CORE_POSITION } from "@/animations/actFourChoreography";
@@ -114,6 +114,146 @@ const NO_CARD_CONTRAST: CardContrastUniforms = {
   uCardDim: { value: 0 },
 };
 
+const ACT_ONE_STAR_COUNT = 1_050;
+const ACT_ONE_STAR_DISTANCE = 64;
+const ACT_ONE_DUST_DISTANCE = 78;
+const ACT_ONE_CAMERA_POSITION = new THREE.Vector3(0, 2.717304, 7.6);
+const ACT_ONE_CAMERA_TARGET = new THREE.Vector3(0, 1.483356, -1.18);
+const ACT_ONE_WORLD_UP = new THREE.Vector3(0, 1, 0);
+const ACT_ONE_CAMERA_FORWARD = ACT_ONE_CAMERA_TARGET.clone()
+  .sub(ACT_ONE_CAMERA_POSITION)
+  .normalize();
+const ACT_ONE_CAMERA_FRAME = new THREE.Matrix4().lookAt(
+  ACT_ONE_CAMERA_POSITION,
+  ACT_ONE_CAMERA_TARGET,
+  ACT_ONE_WORLD_UP,
+);
+const ACT_ONE_CAMERA_QUATERNION = new THREE.Quaternion()
+  .setFromRotationMatrix(ACT_ONE_CAMERA_FRAME);
+const ACT_ONE_STAR_POSITION = ACT_ONE_CAMERA_POSITION.clone()
+  .addScaledVector(ACT_ONE_CAMERA_FORWARD, ACT_ONE_STAR_DISTANCE);
+const ACT_ONE_DUST_POSITION = ACT_ONE_CAMERA_POSITION.clone()
+  .addScaledVector(ACT_ONE_CAMERA_FORWARD, ACT_ONE_DUST_DISTANCE);
+
+// Math before the dust GLSL: normalized UVs define a broad diagonal band;
+// warped four-octave value noise modulates its filaments, and smoothstep fades
+// both the band edges and the scroll-controlled opacity without hard cutoffs.
+const ACT_ONE_DUST_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const ACT_ONE_DUST_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  varying vec2 vUv;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float fbm(vec2 p) {
+    float value = 0.0;
+    float amplitude = 0.5;
+    for (int octave = 0; octave < 4; octave++) {
+      value += amplitude * valueNoise(p);
+      p = p * 2.03 + vec2(17.1, 9.2);
+      amplitude *= 0.5;
+    }
+    return value;
+  }
+
+  void main() {
+    vec2 drift = vec2(uTime * 0.0011, -uTime * 0.0007);
+    vec2 warp = vec2(
+      fbm(vUv * 4.2 + drift),
+      fbm(vUv * 4.2 + vec2(7.3, 3.1) - drift)
+    );
+    float clouds = fbm(vUv * 8.0 + warp * 1.7);
+    float fineDust = fbm(vUv * 19.0 + warp * 3.0 + vec2(2.4, 8.1));
+
+    float diagonalCenter = mix(0.60, 1.04, 1.0 - vUv.y);
+    float warpedDistance = abs(vUv.x - diagonalCenter + (warp.x - 0.5) * 0.09);
+    float band = 1.0 - smoothstep(0.045, 0.36, warpedDistance);
+    float rightFade = smoothstep(0.46, 0.72, vUv.x);
+    float verticalFade = smoothstep(0.015, 0.12, vUv.y)
+      * (1.0 - smoothstep(0.91, 1.0, vUv.y));
+    float dustContrast = mix(0.24, 1.0, clouds) * mix(0.78, 1.0, fineDust);
+    float veil = band * rightFade * verticalFade * dustContrast;
+    if (veil < 0.006 || uOpacity <= 0.0001) discard;
+
+    // Linear RGB equivalent of an extremely dim midnight slate-blue veil.
+    // Pixel-space dither stays below one visible grain step after color output.
+    float dither = (hash21(gl_FragCoord.xy) - 0.5) * 0.0012;
+    vec3 dustColor = max(vec3(0.004, 0.009, 0.021) + vec3(dither), 0.0);
+    gl_FragColor = vec4(dustColor, veil * uOpacity * 0.82);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+// Math before the star GLSL: point diameter is authored in CSS pixels and
+// multiplied by drawing-buffer pixel ratio; brightness and temperature color
+// remain independent, while only a minority receives low-amplitude scintillation.
+const ACT_ONE_STAR_VERTEX_SHADER = /* glsl */ `
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aBrightness;
+  attribute float aScintillation;
+  attribute vec3 aTemperatureColor;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uPixelRatio;
+  varying float vAlpha;
+  varying float vBrightness;
+  varying float vSize;
+  varying vec3 vTemperatureColor;
+  void main() {
+    float microTwinkle = 0.94 + 0.06 * sin(uTime * 0.42 + aPhase);
+    vAlpha = mix(1.0, microTwinkle, aScintillation);
+    vBrightness = aBrightness * uOpacity;
+    vSize = aSize;
+    vTemperatureColor = aTemperatureColor;
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    gl_PointSize = aSize * uPixelRatio;
+  }
+`;
+
+const ACT_ONE_STAR_FRAGMENT_SHADER = /* glsl */ `
+  varying float vAlpha;
+  varying float vBrightness;
+  varying float vSize;
+  varying vec3 vTemperatureColor;
+  void main() {
+    float radius = length(gl_PointCoord - vec2(0.5));
+    float core = 1.0 - smoothstep(0.24, 0.5, radius);
+    float heroFraction = smoothstep(2.3, 3.2, vSize);
+    float whisper = (1.0 - smoothstep(0.06, 0.5, radius)) * heroFraction * 0.045;
+    float coverage = core + whisper;
+    if (coverage < 0.012) discard;
+    gl_FragColor = vec4(vTemperatureColor, coverage * vAlpha * vBrightness);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
 function seededRandom(seed: number) {
   let s = seed;
   return () => {
@@ -126,6 +266,7 @@ export default function StarField({
   starsOpacity = 1,
   fineStarsOnly = 0,
   actOneFineStarsOnly = 0,
+  actOneProgress = 0,
   showHeroStars = true,
   cardContrast = NO_CARD_CONTRAST,
   cameraFramed = false,
@@ -138,6 +279,7 @@ export default function StarField({
   starsOpacity?: number;
   fineStarsOnly?: number;
   actOneFineStarsOnly?: number;
+  actOneProgress?: number;
   showHeroStars?: boolean;
   cardContrast?: CardContrastUniforms;
   cameraFramed?: boolean;
@@ -150,6 +292,8 @@ export default function StarField({
   const fieldRef = useRef<THREE.Group>(null);
   const starsRef = useRef<THREE.Points>(null);
   const heroStarsRef = useRef<THREE.Points>(null);
+  const actOneStarsRef = useRef<THREE.Points>(null);
+  const actOneDustRef = useRef<THREE.Mesh>(null);
   const horizonWorldCenter = useMemo(() => ACT_FOUR_CORE_POSITION.clone(), []);
   const horizonRightEdge = useMemo(() => new THREE.Vector3(), []);
   const horizonUpEdge = useMemo(() => new THREE.Vector3(), []);
@@ -158,6 +302,12 @@ export default function StarField({
   const horizonUpNdc = useMemo(() => new THREE.Vector3(), []);
   const horizonCameraRight = useMemo(() => new THREE.Vector3(), []);
   const horizonCameraUp = useMemo(() => new THREE.Vector3(), []);
+  const cameraAnchorScratch = useMemo(() => new THREE.Vector3(), []);
+  const cameraRightScratch = useMemo(() => new THREE.Vector3(), []);
+  const cameraUpScratch = useMemo(() => new THREE.Vector3(), []);
+  const worldOrigin = useMemo(() => new THREE.Vector3(), []);
+  const identityQuaternion = useMemo(() => new THREE.Quaternion(), []);
+  const actOneDustOpacity = 1 - THREE.MathUtils.smoothstep(actOneProgress, 0.10, 0.21);
 
   const { positions, colors, sizes, phases } = useMemo(() => {
     const rand = seededRandom(42);
@@ -197,6 +347,69 @@ export default function StarField({
     }
 
     return { positions: pos, colors: col, sizes: sz, phases: ph };
+  }, []);
+
+  const {
+    actOnePositions,
+    actOneSizes,
+    actOneBrightness,
+    actOneColors,
+    actOnePhases,
+    actOneScintillation,
+  } = useMemo(() => {
+    const rand = seededRandom(91827);
+    const pos = new Float32Array(ACT_ONE_STAR_COUNT * 3);
+    const sz = new Float32Array(ACT_ONE_STAR_COUNT);
+    const brightness = new Float32Array(ACT_ONE_STAR_COUNT);
+    const col = new Float32Array(ACT_ONE_STAR_COUNT * 3);
+    const ph = new Float32Array(ACT_ONE_STAR_COUNT);
+    const scintillation = new Float32Array(ACT_ONE_STAR_COUNT);
+    const temperaturePalette = [
+      new THREE.Color("#F4F7FF"),
+      new THREE.Color("#BFD8FF"),
+      new THREE.Color("#FFE8C8"),
+    ];
+
+    for (let i = 0; i < ACT_ONE_STAR_COUNT; i++) {
+      const i3 = i * 3;
+      // Seeded uniform sampling preserves natural clusters and dark gaps.
+      pos[i3] = (rand() - 0.5) * 0.985;
+      pos[i3 + 1] = (rand() - 0.5) * 0.985;
+
+      const magnitude = rand();
+      if (magnitude < 0.78) {
+        sz[i] = 1.0 + rand() * 0.5;
+        brightness[i] = 0.42 + rand() * 0.16;
+      } else if (magnitude < 0.96) {
+        sz[i] = 1.6 + rand() * 0.8;
+        brightness[i] = 0.56 + rand() * 0.18;
+      } else {
+        sz[i] = 2.4 + rand() * 0.8;
+        brightness[i] = 0.68 + rand() * 0.20;
+      }
+
+      // Temperature hues stay subtle; apparent brightness is sampled separately.
+      const temperature = rand();
+      const color = temperature < 0.80
+        ? temperaturePalette[0]
+        : temperature < 0.94
+          ? temperaturePalette[1]
+          : temperaturePalette[2];
+      col[i3] = color.r;
+      col[i3 + 1] = color.g;
+      col[i3 + 2] = color.b;
+      ph[i] = rand() * Math.PI * 2;
+      scintillation[i] = rand() < 0.18 ? 1 : 0;
+    }
+
+    return {
+      actOnePositions: pos,
+      actOneSizes: sz,
+      actOneBrightness: brightness,
+      actOneColors: col,
+      actOnePhases: ph,
+      actOneScintillation: scintillation,
+    };
   }, []);
 
   const { heroPositions, heroColors, heroSizes, heroPhases } = useMemo(() => {
@@ -387,10 +600,48 @@ export default function StarField({
     });
   }, [cardContrast]);
 
+  const actOneDustMaterial = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
+    vertexShader: ACT_ONE_DUST_VERTEX_SHADER,
+    fragmentShader: ACT_ONE_DUST_FRAGMENT_SHADER,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    side: THREE.DoubleSide,
+    toneMapped: true,
+  }), []);
+
+  const actOneStarMaterial = useMemo(() => new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uPixelRatio: { value: 1 },
+    },
+    vertexShader: ACT_ONE_STAR_VERTEX_SHADER,
+    fragmentShader: ACT_ONE_STAR_FRAGMENT_SHADER,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: true,
+  }), []);
+
+  useEffect(() => () => {
+    starMaterial.dispose();
+    heroStarMaterial.dispose();
+  }, [starMaterial, heroStarMaterial]);
+
+  useEffect(() => () => {
+    actOneDustMaterial.dispose();
+    actOneStarMaterial.dispose();
+  }, [actOneDustMaterial, actOneStarMaterial]);
+
   useFrame((state, delta) => {
+    const dt = Math.min(Math.max(delta, 0), 1 / 30);
     const t = state.clock.getElapsedTime();
     starMaterial.uniforms.uTime.value = t;
-    starMaterial.uniforms.uOpacity.value = starsOpacity;
+    starMaterial.uniforms.uOpacity.value = starsOpacity * (1 - actOneFineStarsOnly);
     starMaterial.uniforms.uFineStars.value = fineStarsOnly;
     starMaterial.uniforms.uActOneFineStars.value = actOneFineStarsOnly;
     starMaterial.uniforms.uWarp.value = warpProgress;
@@ -415,52 +666,110 @@ export default function StarField({
       starMaterial.uniforms.uHorizonRadii.value.set(Math.abs(horizonRightNdc.x - horizonCenterNdc.x) * 0.5 * 1.04, Math.abs(horizonUpNdc.y - horizonCenterNdc.y) * 0.5 * 1.04);
     }
     heroStarMaterial.uniforms.uTime.value = t;
-    heroStarMaterial.uniforms.uOpacity.value = starsOpacity;
+    heroStarMaterial.uniforms.uOpacity.value = starsOpacity * (1 - actOneFineStarsOnly);
     heroStarMaterial.uniforms.uHandoff.value = handoffProgress;
     if (starsRef.current) starsRef.current.rotation.y = t * 0.0005;
     if (heroStarsRef.current) heroStarsRef.current.rotation.y = t * 0.0005;
+
+    if (actOneFineStarsOnly > 0.0001 || actOneDustOpacity > 0.0001) {
+      actOneDustMaterial.uniforms.uTime.value = t;
+      actOneDustMaterial.uniforms.uOpacity.value = actOneDustOpacity;
+      actOneStarMaterial.uniforms.uTime.value = t;
+      actOneStarMaterial.uniforms.uOpacity.value = starsOpacity * actOneFineStarsOnly;
+      actOneStarMaterial.uniforms.uPixelRatio.value = state.gl.getPixelRatio();
+
+      const camera = state.camera as THREE.PerspectiveCamera;
+      const halfFovTangent = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5);
+      const aspect = state.size.width / Math.max(state.size.height, 1);
+      const starDistance = state.camera.position.distanceTo(ACT_ONE_STAR_POSITION);
+      const dustDistance = state.camera.position.distanceTo(ACT_ONE_DUST_POSITION);
+      const starPlaneHeight = 2 * starDistance * halfFovTangent;
+      const dustPlaneHeight = 2 * dustDistance * halfFovTangent;
+      const starPlaneWidth = starPlaneHeight * aspect;
+      const dustPlaneWidth = dustPlaneHeight * aspect;
+      if (actOneStarsRef.current) {
+        actOneStarsRef.current.scale.set(starPlaneWidth * 1.04, starPlaneHeight * 1.04, 1);
+      }
+      if (actOneDustRef.current) {
+        actOneDustRef.current.scale.set(dustPlaneWidth * 1.08, dustPlaneHeight * 1.08, 1);
+      }
+    }
+
     if (fieldRef.current) {
       if (cameraFramed) {
-        const cameraAnchor = state.camera.position.clone().multiplyScalar(0.88);
-        cameraAnchor.y -= 7;
+        cameraAnchorScratch.copy(state.camera.position).multiplyScalar(0.88);
+        cameraAnchorScratch.y -= 7;
         if (cameraParallax > 0) {
-          const cameraRight = new THREE.Vector3().setFromMatrixColumn(state.camera.matrixWorld, 0).normalize();
-          const cameraUp = new THREE.Vector3().setFromMatrixColumn(state.camera.matrixWorld, 1).normalize();
-          cameraAnchor.addScaledVector(cameraRight, state.pointer.x * cameraParallax);
-          cameraAnchor.addScaledVector(cameraUp, state.pointer.y * cameraParallax);
+          cameraRightScratch.setFromMatrixColumn(state.camera.matrixWorld, 0).normalize();
+          cameraUpScratch.setFromMatrixColumn(state.camera.matrixWorld, 1).normalize();
+          cameraAnchorScratch.addScaledVector(cameraRightScratch, state.pointer.x * cameraParallax);
+          cameraAnchorScratch.addScaledVector(cameraUpScratch, state.pointer.y * cameraParallax);
         }
-        fieldRef.current.position.lerp(cameraAnchor, 1 - Math.exp(-3.5 * delta));
-        fieldRef.current.quaternion.slerp(state.camera.quaternion, 1 - Math.exp(-3.5 * delta));
+        fieldRef.current.position.lerp(cameraAnchorScratch, 1 - Math.exp(-3.5 * dt));
+        fieldRef.current.quaternion.slerp(state.camera.quaternion, 1 - Math.exp(-3.5 * dt));
       } else {
-        fieldRef.current.position.lerp(new THREE.Vector3(0, 0, 0), 1 - Math.exp(-3.5 * delta));
-        fieldRef.current.quaternion.slerp(new THREE.Quaternion(), 1 - Math.exp(-3.5 * delta));
+        fieldRef.current.position.lerp(worldOrigin, 1 - Math.exp(-3.5 * dt));
+        fieldRef.current.quaternion.slerp(identityQuaternion, 1 - Math.exp(-3.5 * dt));
       }
     }
   });
 
   return (
-    <group ref={fieldRef}>
-      <points ref={starsRef} renderOrder={0}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-          <bufferAttribute attach="attributes-color" args={[colors, 3]} />
-          <bufferAttribute attach="attributes-aSize" args={[sizes, 1]} />
-          <bufferAttribute attach="attributes-aPhase" args={[phases, 1]} />
-        </bufferGeometry>
-        <primitive object={starMaterial} attach="material" />
-      </points>
+    <>
+      <group>
+        <mesh
+          ref={actOneDustRef}
+          position={ACT_ONE_DUST_POSITION}
+          quaternion={ACT_ONE_CAMERA_QUATERNION}
+          renderOrder={-50}
+          visible={actOneDustOpacity > 0.0001}
+        >
+          <planeGeometry args={[1, 1]} />
+          <primitive object={actOneDustMaterial} attach="material" />
+        </mesh>
 
-      {showHeroStars && (
-        <points ref={heroStarsRef}>
+        <points
+          ref={actOneStarsRef}
+          position={ACT_ONE_STAR_POSITION}
+          quaternion={ACT_ONE_CAMERA_QUATERNION}
+          renderOrder={0.5}
+          visible={actOneFineStarsOnly > 0.0001}
+        >
           <bufferGeometry>
-            <bufferAttribute attach="attributes-position" args={[heroPositions, 3]} />
-            <bufferAttribute attach="attributes-color" args={[heroColors, 3]} />
-            <bufferAttribute attach="attributes-aSize" args={[heroSizes, 1]} />
-            <bufferAttribute attach="attributes-aPhase" args={[heroPhases, 1]} />
+            <bufferAttribute attach="attributes-position" args={[actOnePositions, 3]} />
+            <bufferAttribute attach="attributes-aSize" args={[actOneSizes, 1]} />
+            <bufferAttribute attach="attributes-aBrightness" args={[actOneBrightness, 1]} />
+            <bufferAttribute attach="attributes-aTemperatureColor" args={[actOneColors, 3]} />
+            <bufferAttribute attach="attributes-aPhase" args={[actOnePhases, 1]} />
+            <bufferAttribute attach="attributes-aScintillation" args={[actOneScintillation, 1]} />
           </bufferGeometry>
-          <primitive object={heroStarMaterial} attach="material" />
+          <primitive object={actOneStarMaterial} attach="material" />
         </points>
-      )}
-    </group>
+      </group>
+
+      <group ref={fieldRef}>
+        <points ref={starsRef} renderOrder={0}>
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" args={[positions, 3]} />
+            <bufferAttribute attach="attributes-color" args={[colors, 3]} />
+            <bufferAttribute attach="attributes-aSize" args={[sizes, 1]} />
+            <bufferAttribute attach="attributes-aPhase" args={[phases, 1]} />
+          </bufferGeometry>
+          <primitive object={starMaterial} attach="material" />
+        </points>
+
+        {showHeroStars && (
+          <points ref={heroStarsRef}>
+            <bufferGeometry>
+              <bufferAttribute attach="attributes-position" args={[heroPositions, 3]} />
+              <bufferAttribute attach="attributes-color" args={[heroColors, 3]} />
+              <bufferAttribute attach="attributes-aSize" args={[heroSizes, 1]} />
+              <bufferAttribute attach="attributes-aPhase" args={[heroPhases, 1]} />
+            </bufferGeometry>
+            <primitive object={heroStarMaterial} attach="material" />
+          </points>
+        )}
+      </group>
+    </>
   );
 }
