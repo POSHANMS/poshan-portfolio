@@ -114,7 +114,7 @@ const NO_CARD_CONTRAST: CardContrastUniforms = {
   uCardDim: { value: 0 },
 };
 
-const ACT_ONE_STAR_COUNT = 1_050;
+const ACT_ONE_STAR_COUNT = 1_450;
 const ACT_ONE_STAR_DISTANCE = 64;
 const ACT_ONE_DUST_DISTANCE = 78;
 const ACT_ONE_CAMERA_POSITION = new THREE.Vector3(0, 2.717304, 7.6);
@@ -194,15 +194,22 @@ const ACT_ONE_DUST_FRAGMENT_SHADER = /* glsl */ `
     float rightFade = smoothstep(0.46, 0.72, vUv.x);
     float verticalFade = smoothstep(0.015, 0.12, vUv.y)
       * (1.0 - smoothstep(0.91, 1.0, vUv.y));
-    float dustContrast = mix(0.24, 1.0, clouds) * mix(0.78, 1.0, fineDust);
-    float veil = band * rightFade * verticalFade * dustContrast;
+    vec2 apexUv = (vUv - vec2(0.83, 0.70)) * vec2(1.2, 1.0);
+    vec2 tailUv = (vUv - vec2(0.84, 0.34)) * vec2(1.3, 0.85);
+    float apexCloud = 1.0 - smoothstep(0.10, 0.69, length(apexUv));
+    float lowerRightTail = 1.0 - smoothstep(0.12, 0.72, length(tailUv));
+    float rightCluster = max(apexCloud, lowerRightTail * 0.32);
+    float dustContrast = mix(0.42, 1.0, clouds) * mix(0.82, 1.0, fineDust);
+    float veil = max(band * 0.32, rightCluster) * rightFade * verticalFade * dustContrast;
     if (veil < 0.006 || uOpacity <= 0.0001) discard;
 
-    // Linear RGB equivalent of an extremely dim midnight slate-blue veil.
-    // Pixel-space dither stays below one visible grain step after color output.
-    float dither = (hash21(gl_FragCoord.xy) - 0.5) * 0.0012;
-    vec3 dustColor = max(vec3(0.004, 0.009, 0.021) + vec3(dither), 0.0);
-    gl_FragColor = vec4(dustColor, veil * uOpacity * 0.82);
+    // Linear RGB blends the requested #162640–#294266 slate-blue range.
+    // Screen-space dither breaks up quantization without adding visible grain.
+    float haze = smoothstep(0.28, 0.78, clouds);
+    float dither = (hash21(gl_FragCoord.xy) - 0.5) * 0.0018;
+    vec3 dustColor = mix(vec3(0.008, 0.019, 0.045), vec3(0.024, 0.055, 0.12), haze);
+    dustColor = max(dustColor + vec3(dither), 0.0);
+    gl_FragColor = vec4(dustColor, veil * uOpacity * 0.76);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -365,9 +372,9 @@ export default function StarField({
     const ph = new Float32Array(ACT_ONE_STAR_COUNT);
     const scintillation = new Float32Array(ACT_ONE_STAR_COUNT);
     const temperaturePalette = [
-      new THREE.Color("#F4F7FF"),
-      new THREE.Color("#BFD8FF"),
-      new THREE.Color("#FFE8C8"),
+      new THREE.Color("#F6F8FF"),
+      new THREE.Color("#B8D6FF"),
+      new THREE.Color("#FFF0D4"),
     ];
 
     for (let i = 0; i < ACT_ONE_STAR_COUNT; i++) {
@@ -377,22 +384,22 @@ export default function StarField({
       pos[i3 + 1] = (rand() - 0.5) * 0.985;
 
       const magnitude = rand();
-      if (magnitude < 0.78) {
-        sz[i] = 1.0 + rand() * 0.5;
-        brightness[i] = 0.42 + rand() * 0.16;
-      } else if (magnitude < 0.96) {
-        sz[i] = 1.6 + rand() * 0.8;
-        brightness[i] = 0.56 + rand() * 0.18;
+      if (magnitude < 0.70) {
+        sz[i] = 1.0 + rand() * 0.4;
+        brightness[i] = 0.24 + rand() * 0.18;
+      } else if (magnitude < 0.93) {
+        sz[i] = 1.5 + rand() * 0.7;
+        brightness[i] = 0.45 + rand() * 0.25;
       } else {
-        sz[i] = 2.4 + rand() * 0.8;
-        brightness[i] = 0.68 + rand() * 0.20;
+        sz[i] = 2.2 + rand() * 0.8;
+        brightness[i] = 0.82 + rand() * 0.16;
       }
 
       // Temperature hues stay subtle; apparent brightness is sampled separately.
       const temperature = rand();
-      const color = temperature < 0.80
+      const color = temperature < 0.65
         ? temperaturePalette[0]
-        : temperature < 0.94
+        : temperature < 0.90
           ? temperaturePalette[1]
           : temperaturePalette[2];
       col[i3] = color.r;
