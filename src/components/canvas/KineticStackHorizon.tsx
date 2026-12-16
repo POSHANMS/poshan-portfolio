@@ -42,6 +42,40 @@ const SUN_DIRECTION = RING_MAJOR_AXIS.clone().multiplyScalar(-0.77)
 const TEXTURE_WIDTH = 2048;
 const TEXTURE_HEIGHT = 512;
 
+const EMERGENCE_ELEVATION_DEG = 25;
+const EMERGENCE_ELEVATION_PORTRAIT_DEG = 32.5;
+const ATMOSPHERE_SHELL_SCALE = 1.024;
+const LIMB_GAIN = 0.92;
+const HALO_GAIN = 0.48;
+const FLARE_GAIN = 1.65;
+const FLARE_HALF_SIZE = 2.15;
+
+function makeEmergenceHint(elevationDeg: number) {
+  const elevation = THREE.MathUtils.degToRad(elevationDeg);
+  return BASE_CAMERA_RIGHT.clone()
+    .multiplyScalar(Math.cos(elevation))
+    .addScaledVector(BASE_CAMERA_UP, Math.sin(elevation))
+    .normalize();
+}
+
+const EMERGENCE_HINT = makeEmergenceHint(EMERGENCE_ELEVATION_DEG);
+const PORTRAIT_EMERGENCE_HINT = makeEmergenceHint(EMERGENCE_ELEVATION_PORTRAIT_DEG);
+const LIMB_COMMON_GLSL = /* glsl */ `
+  const float LIMB_RAD2DEG = 57.29577951;
+  float limbLobe(float az) {
+    float angle = az * LIMB_RAD2DEG;
+    float width = mix(52.0, 58.0, step(0.0, angle));
+    float x = angle / width;
+    return exp(-x * x);
+  }
+  void limbFrame(vec3 center, vec3 hint, out vec3 d, out vec3 u, out vec3 w) {
+    d = normalize(cameraPosition - center);
+    u = hint - d * dot(hint, d);
+    u = normalize(u);
+    w = normalize(cross(d, u));
+  }
+`;
+
 const PLANET_VERTEX_SHADER = /* glsl */ `
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
@@ -54,19 +88,186 @@ const PLANET_VERTEX_SHADER = /* glsl */ `
 `;
 
 const PLANET_FRAGMENT_SHADER = /* glsl */ `
-  uniform vec3 uSunDirection;
+  uniform vec3 uPlanetCenter;
+  uniform vec3 uEmergenceHint;
   uniform float uOpacity;
+  uniform float uLimbGain;
   varying vec3 vWorldPosition;
   varying vec3 vWorldNormal;
+  ${LIMB_COMMON_GLSL}
   void main() {
-    vec3 normal = normalize(vWorldNormal);
-    vec3 viewDirection = normalize(cameraPosition - vWorldPosition);
-    float fresnel = pow(1.0 - max(dot(normal, viewDirection), 0.0), 9.0);
-    float sunFacing = smoothstep(-0.18, 0.72, dot(normal, -normalize(uSunDirection)));
-    float limb = fresnel * sunFacing;
-    vec3 voidColor = vec3(0.002, 0.002, 0.003);
-    vec3 warmLimb = vec3(0.78, 0.50, 0.29) * limb * 0.92;
-    gl_FragColor = vec4(voidColor + warmLimb, uOpacity);
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(cameraPosition - vWorldPosition);
+    float rho = clamp(length(N - V * max(dot(N, V), 0.0)), 0.0, 1.0);
+    float depth = 1.0 - rho;
+    float px = max(fwidth(rho), 0.0004);
+    vec3 d; vec3 u; vec3 w;
+    limbFrame(uPlanetCenter, uEmergenceHint, d, u, w);
+    vec3 tangent = N - V * max(dot(N, V), 0.0);
+    vec3 direction = tangent / max(length(tangent), 1e-4);
+    float azimuth = atan(dot(direction, w), dot(direction, u));
+    float lobe = limbLobe(azimuth);
+    float coreWidth = max(0.0030, 0.9 * px);
+    float midWidth = max(0.0110, 2.0 * px);
+    vec3 core = vec3(0.60, 0.57, 0.528) * exp(-depth / coreWidth);
+    vec3 mid = vec3(0.40, 0.372, 0.330) * exp(-depth / midWidth);
+    vec3 wide = vec3(0.215, 0.145, 0.082) * exp(-depth / 0.070);
+    float veilFalloff = exp(-depth / 0.185) * exp(-pow(azimuth * 57.29577951 / 55.0, 2.0));
+    vec3 veil = vec3(0.035, 0.025, 0.017) * veilFalloff;
+    vec3 voidColor = vec3(0.0015, 0.0015, 0.0020);
+    vec3 color = voidColor + (core + mid + wide) * lobe * uLimbGain + veil * uLimbGain;
+    gl_FragColor = vec4(color, uOpacity);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const ATMOSPHERE_VERTEX_SHADER = /* glsl */ `
+  varying vec3 vWorldPosition;
+  void main() {
+    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+    vWorldPosition = worldPosition.xyz;
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }
+`;
+
+const ATMOSPHERE_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uPlanetCenter;
+  uniform vec3 uEmergenceHint;
+  uniform float uPlanetRadius;
+  uniform float uOpacity;
+  uniform float uHaloGain;
+  varying vec3 vWorldPosition;
+  ${LIMB_COMMON_GLSL}
+  void main() {
+    vec3 ray = normalize(vWorldPosition - cameraPosition);
+    vec3 toCenter = uPlanetCenter - cameraPosition;
+    float alongRay = dot(toCenter, ray);
+    vec3 closest = ray * alongRay - toCenter;
+    float impact = length(closest);
+    float rho = impact / max(uPlanetRadius, 1e-4);
+    float altitude = max(rho - 1.0, 0.0);
+    float px = max(fwidth(rho), 0.0004);
+    float limbMask = smoothstep(1.0 - px, 1.0 + px, rho);
+    vec3 d; vec3 u; vec3 w;
+    limbFrame(uPlanetCenter, uEmergenceHint, d, u, w);
+    vec3 direction = closest / max(impact, 1e-4);
+    float azimuth = atan(dot(direction, w), dot(direction, u));
+    float lobe = limbLobe(azimuth);
+    float core = exp(-altitude / max(0.0022, 0.8 * px));
+    float mid = exp(-altitude / max(0.0065, 1.8 * px));
+    float wide = exp(-altitude / max(0.0210, 3.5 * px));
+    vec3 halo = (vec3(0.60, 0.57, 0.528) * core
+      + vec3(0.40, 0.372, 0.330) * mid
+      + vec3(0.215, 0.145, 0.082) * wide) * lobe;
+    halo += vec3(0.035, 0.025, 0.017)
+      * exp(-altitude / max(0.0210, 3.5 * px))
+      * exp(-pow(azimuth * 57.29577951 / 55.0, 2.0));
+    halo *= limbMask * (1.0 - smoothstep(0.045, 0.095, altitude));
+    gl_FragColor = vec4(halo * uHaloGain, uOpacity);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+const FLARE_VERTEX_SHADER = /* glsl */ `
+  uniform vec3 uPlanetCenter;
+  uniform vec3 uEmergenceHint;
+  uniform float uPlanetRadius;
+  uniform float uHalfSize;
+  uniform float uScale;
+  varying vec2 vLocal;
+  varying vec3 vWorldPosition;
+  ${LIMB_COMMON_GLSL}
+  void main() {
+    float safeScale = max(uScale, 1e-4);
+    vec3 d; vec3 u; vec3 w;
+    limbFrame(uPlanetCenter, uEmergenceHint, d, u, w);
+    float distanceToCamera = max(length(cameraPosition - uPlanetCenter), uPlanetRadius + 1e-4);
+    float k = min(uPlanetRadius / distanceToCamera, 0.999);
+    vec3 anchor = uPlanetCenter + d * (uPlanetRadius * k)
+      + u * (uPlanetRadius * sqrt(max(1.0 - k * k, 0.0)));
+    vec3 cameraRight = normalize(vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]));
+    vec3 cameraUp = normalize(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]));
+    vec2 local = position.xy * (2.0 * uHalfSize * safeScale);
+    vec3 world = anchor + cameraRight * local.x + cameraUp * local.y;
+    vWorldPosition = world;
+    vLocal = local / safeScale;
+    gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  }
+`;
+
+const FLARE_FRAGMENT_SHADER = /* glsl */ `
+  uniform vec3 uPlanetCenter;
+  uniform float uPlanetRadius;
+  uniform float uHalfSize;
+  uniform float uScale;
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uFlareGain;
+  varying vec2 vLocal;
+  varying vec3 vWorldPosition;
+  float spike(vec2 p, float angle, float lengthPositive, float lengthNegative,
+    float amplitude, float width, float root, float beam, float px) {
+    vec2 axis = vec2(cos(angle), sin(angle));
+    float along = dot(p, axis);
+    float distanceAlong = abs(along);
+    float limit = along >= 0.0 ? lengthPositive : lengthNegative;
+    if (distanceAlong >= limit) return 0.0;
+    float across = dot(p, vec2(-axis.y, axis.x));
+    float safeWidth = sqrt(width * width + 0.8 * px * px);
+    float q = across / safeWidth;
+    float profile = pow(1.0 + q * q, -1.35)
+      + beam * pow(1.0 + (q * q) / 36.0, -1.2);
+    float alongFade = 1.0 / (1.0 + pow(distanceAlong / 0.075, 1.45));
+    float taper = 1.0 - smoothstep(0.30 * limit, limit, distanceAlong);
+    float rootFade = smoothstep(root, root * 6.0, distanceAlong);
+    return amplitude * sqrt(width / safeWidth) * profile * alongFade * taper * rootFade;
+  }
+  void main() {
+    float safeScale = max(uScale, 1e-4);
+    vec2 p = vLocal;
+    float radius = length(p);
+    float px = max(0.5 * (fwidth(p.x) + fwidth(p.y)), 1e-4);
+    float halfUnits = max(2.0 * uHalfSize, 1e-4);
+    vec2 edge = abs(p) / halfUnits;
+    float window = (1.0 - smoothstep(0.78, 1.0, edge.x))
+      * (1.0 - smoothstep(0.78, 1.0, edge.y));
+    if (window <= 0.001) discard;
+    vec3 ray = normalize(vWorldPosition - cameraPosition);
+    vec3 toCenter = uPlanetCenter - cameraPosition;
+    float alongRay = dot(toCenter, ray);
+    float impact = length(ray * alongRay - toCenter);
+    float signedDistance = (impact - uPlanetRadius) / safeScale;
+    float outside = smoothstep(-1.5 * px, 1.5 * px, signedDistance);
+    float core = exp(-radius / 0.010);
+    float coreShoulder = 1.0 / (1.0 + pow(radius / 0.025, 2.0));
+    vec3 coreColor = vec3(1.0, 0.965, 0.90) * (0.78 * core + 0.22 * coreShoulder);
+    float coronaProfile = 0.48 * exp(-radius / 0.055)
+      + 0.70 * exp(-radius / 0.19) + 0.14 * exp(-radius / 0.46);
+    vec3 coronaColor = mix(vec3(1.0, 0.88, 0.66), vec3(0.76, 0.43, 0.16), smoothstep(0.03, 0.24, radius));
+    coronaColor = mix(coronaColor, vec3(0.14, 0.052, 0.012), smoothstep(0.20, 0.72, radius));
+    vec3 corona = coronaColor * coronaProfile * mix(0.68, 1.0, outside);
+    float arc = 0.26 * exp(-abs(signedDistance) / max(0.016, 1.5 * px)) * exp(-radius / 0.34);
+    vec3 arcLight = vec3(1.0, 0.93, 0.79) * arc;
+    float rays = 0.0;
+    rays += spike(p, 0.3142, 1.26, 0.78, 1.18, 0.0042, 0.012, 0.20, px);
+    rays += spike(p, 1.1519, 0.60, 1.00, 0.82, 0.0040, 0.012, 0.18, px);
+    rays += spike(p, 1.9373, 0.92, 0.68, 1.02, 0.0044, 0.012, 0.20, px);
+    rays += spike(p, 2.7402, 0.76, 1.20, 0.90, 0.0040, 0.012, 0.18, px);
+    rays += spike(p, 1.6232, 0.44, 0.38, 0.52, 0.0036, 0.012, 0.15, px);
+    float rayFade = smoothstep(0.0, 0.5, radius);
+    vec3 rayTint = mix(vec3(1.0, 0.94, 0.81), vec3(1.0, 0.70, 0.38), rayFade);
+    float shimmer = 0.985 + 0.015 * sin(uTime * 0.62);
+    vec3 rayLight = rayTint * rays * shimmer;
+    vec2 streakAxis = vec2(cos(0.2042), sin(0.2042));
+    float streakAlong = dot(p, streakAxis);
+    float streakAcross = dot(p, vec2(-streakAxis.y, streakAxis.x));
+    float streak = 0.065 * exp(-abs(streakAcross) / 0.012)
+      * exp(-abs(streakAlong) / 0.62) * (1.0 - smoothstep(0.6, 1.22, abs(streakAlong)));
+    vec3 color = coreColor + corona + arcLight + rayLight + vec3(1.0, 0.80, 0.52) * streak;
+    color *= window * uFlareGain;
+    gl_FragColor = vec4(color, uOpacity);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -283,8 +484,12 @@ export default function KineticStackHorizon() {
   const rootRef = useRef<THREE.Group>(null);
   const ringMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
   const planetMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
+  const atmosphereMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
+  const flareMaterialRef = useRef<THREE.ShaderMaterial | null>(null);
   const ringMeshRef = useRef<THREE.Mesh>(null);
   const planetMeshRef = useRef<THREE.Mesh>(null);
+  const atmosphereMeshRef = useRef<THREE.Mesh>(null);
+  const flareMeshRef = useRef<THREE.Mesh>(null);
   const simTimeRef = useRef(0);
   const { gl, size } = useThree();
 
@@ -295,16 +500,36 @@ export default function KineticStackHorizon() {
     const dustTexture = createDustTexture(Math.min(16, gl.capabilities.getMaxAnisotropy()));
     const planetGeometry = new THREE.SphereGeometry(PLANET_RADIUS, 128, 96);
     const ringGeometry = createAnnulusGeometry();
+    const flareGeometry = new THREE.PlaneGeometry(2, 2);
     const planetMaterial = new THREE.ShaderMaterial({
       uniforms: {
-        uSunDirection: { value: SUN_DIRECTION.clone() },
+        uPlanetCenter: { value: BASE_PLANET_POSITION.clone() },
+        uEmergenceHint: { value: EMERGENCE_HINT.clone() },
         uOpacity: { value: 1 },
+        uLimbGain: { value: LIMB_GAIN },
       },
       vertexShader: PLANET_VERTEX_SHADER,
       fragmentShader: PLANET_FRAGMENT_SHADER,
       transparent: true,
       depthTest: true,
       depthWrite: true,
+      toneMapped: true,
+    });
+    const atmosphereMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uPlanetCenter: { value: BASE_PLANET_POSITION.clone() },
+        uEmergenceHint: { value: EMERGENCE_HINT.clone() },
+        uPlanetRadius: { value: PLANET_RADIUS },
+        uOpacity: { value: 1 },
+        uHaloGain: { value: HALO_GAIN },
+      },
+      vertexShader: ATMOSPHERE_VERTEX_SHADER,
+      fragmentShader: ATMOSPHERE_FRAGMENT_SHADER,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
       toneMapped: true,
     });
     const ringMaterial = new THREE.ShaderMaterial({
@@ -324,29 +549,65 @@ export default function KineticStackHorizon() {
       side: THREE.DoubleSide,
       toneMapped: true,
     });
+    const flareMaterial = new THREE.ShaderMaterial({
+      uniforms: {
+        uPlanetCenter: { value: BASE_PLANET_POSITION.clone() },
+        uEmergenceHint: { value: EMERGENCE_HINT.clone() },
+        uPlanetRadius: { value: PLANET_RADIUS },
+        uHalfSize: { value: FLARE_HALF_SIZE },
+        uScale: { value: 1 },
+        uTime: { value: 0 },
+        uOpacity: { value: 1 },
+        uFlareGain: { value: FLARE_GAIN },
+      },
+      vertexShader: FLARE_VERTEX_SHADER,
+      fragmentShader: FLARE_FRAGMENT_SHADER,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      toneMapped: true,
+    });
 
     const planet = new THREE.Mesh(planetGeometry, planetMaterial);
     planet.renderOrder = 1;
+    const atmosphere = new THREE.Mesh(planetGeometry, atmosphereMaterial);
+    atmosphere.scale.setScalar(ATMOSPHERE_SHELL_SCALE);
+    atmosphere.renderOrder = 2;
     const ring = new THREE.Mesh(ringGeometry, ringMaterial);
-    ring.renderOrder = 2;
-    root.add(planet, ring);
+    ring.renderOrder = 3;
+    const flare = new THREE.Mesh(flareGeometry, flareMaterial);
+    flare.frustumCulled = false;
+    flare.renderOrder = 4;
+    root.add(planet, atmosphere, ring, flare);
     root.position.copy(BASE_PLANET_POSITION);
     root.quaternion.copy(BASE_RING_QUATERNION);
     planetMeshRef.current = planet;
+    atmosphereMeshRef.current = atmosphere;
     ringMeshRef.current = ring;
+    flareMeshRef.current = flare;
     planetMaterialRef.current = planetMaterial;
+    atmosphereMaterialRef.current = atmosphereMaterial;
+    flareMaterialRef.current = flareMaterial;
     ringMaterialRef.current = ringMaterial;
 
     return () => {
-      root.remove(planet, ring);
+      root.remove(planet, atmosphere, ring, flare);
       planetGeometry.dispose();
       ringGeometry.dispose();
+      flareGeometry.dispose();
       planetMaterial.dispose();
+      atmosphereMaterial.dispose();
       ringMaterial.dispose();
+      flareMaterial.dispose();
       dustTexture.dispose();
       planetMeshRef.current = null;
+      atmosphereMeshRef.current = null;
       ringMeshRef.current = null;
+      flareMeshRef.current = null;
       planetMaterialRef.current = null;
+      atmosphereMaterialRef.current = null;
+      flareMaterialRef.current = null;
       ringMaterialRef.current = null;
     };
   }, [gl]);
@@ -359,7 +620,11 @@ export default function KineticStackHorizon() {
     const planet = planetMeshRef.current;
     const ringMaterial = ringMaterialRef.current;
     const planetMaterial = planetMaterialRef.current;
-    if (!root || !ring || !planet || !ringMaterial || !planetMaterial) return;
+    const atmosphere = atmosphereMeshRef.current;
+    const flare = flareMeshRef.current;
+    const atmosphereMaterial = atmosphereMaterialRef.current;
+    const flareMaterial = flareMaterialRef.current;
+    if (!root || !ring || !planet || !atmosphere || !flare || !ringMaterial || !planetMaterial || !atmosphereMaterial || !flareMaterial) return;
 
     const aspect = size.width / Math.max(size.height, 1);
     let scale = 1;
@@ -376,10 +641,25 @@ export default function KineticStackHorizon() {
 
     const storyProgress = Number(document.documentElement.dataset.storyProgress ?? 0);
     const opacity = 1 - THREE.MathUtils.smoothstep(storyProgress, 0.10, 0.21);
+    const planetRadius = PLANET_RADIUS * scale;
+    const emergenceHint = aspect < 1.0 ? PORTRAIT_EMERGENCE_HINT : EMERGENCE_HINT;
     ringMaterial.uniforms.uTime.value = simTimeRef.current;
     ringMaterial.uniforms.uOpacity.value = opacity;
     ringMaterial.uniforms.uPlanetCenter.value.copy(root.position);
+    ringMaterial.uniforms.uPlanetRadius.value = planetRadius;
     planetMaterial.uniforms.uOpacity.value = opacity;
+    planetMaterial.uniforms.uPlanetCenter.value.copy(root.position);
+    planetMaterial.uniforms.uEmergenceHint.value.copy(emergenceHint);
+    atmosphereMaterial.uniforms.uOpacity.value = opacity;
+    atmosphereMaterial.uniforms.uPlanetCenter.value.copy(root.position);
+    atmosphereMaterial.uniforms.uEmergenceHint.value.copy(emergenceHint);
+    atmosphereMaterial.uniforms.uPlanetRadius.value = planetRadius;
+    flareMaterial.uniforms.uTime.value = simTimeRef.current;
+    flareMaterial.uniforms.uOpacity.value = opacity;
+    flareMaterial.uniforms.uPlanetCenter.value.copy(root.position);
+    flareMaterial.uniforms.uEmergenceHint.value.copy(emergenceHint);
+    flareMaterial.uniforms.uPlanetRadius.value = planetRadius;
+    flareMaterial.uniforms.uScale.value = scale;
     root.visible = opacity > 0.001;
   });
 
