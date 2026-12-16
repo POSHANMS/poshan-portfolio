@@ -10,6 +10,8 @@ import Loader from "@/components/ui/Loader";
 import WelcomeText from "@/components/ui/WelcomeText";
 import CinematicHUD from "@/components/ui/CinematicHUD";
 import CinematicJourney from "@/components/ui/CinematicJourney";
+import AudioToggle from "@/components/ui/AudioToggle";
+import { setStoryProgress } from "@/lib/audio";
 import { useActFourSequence } from "@/hooks/useActFourSequence";
 
 const Scene = dynamic(() => import("@/components/canvas/Scene"), {
@@ -53,6 +55,7 @@ export default function Home() {
       onUpdate: (self) => {
         const nextProgress = self.progress;
         scrollProgressRef.current = nextProgress;
+        setStoryProgress(nextProgress);
         document.documentElement.dataset.storyProgress = nextProgress.toFixed(4);
         setScrollProgress(nextProgress);
       },
@@ -71,6 +74,7 @@ export default function Home() {
     window.addEventListener("portfolio-act-navigate", onActNavigate);
     ScrollTrigger.refresh();
     scrollProgressRef.current = trigger.progress;
+    setStoryProgress(trigger.progress);
     setScrollProgress(trigger.progress);
     return () => {
       window.removeEventListener("portfolio-act-navigate", onActNavigate);
@@ -240,6 +244,7 @@ export default function Home() {
             visible={storyVisible}
             scrollProgress={scrollProgress}
           />
+          {storyVisible && <AudioToggle />}
         </div>
       </div>
 
